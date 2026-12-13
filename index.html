@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Image Viewer</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#2a2a2a">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;display:grid;grid-template-columns:260px 1fr;grid-template-rows:auto 1fr auto;height:100vh;font:13px system-ui,sans-serif;background:#1e1e1e;color:#ddd}
+header{grid-column:1/3;background:#2a2a2a;border-bottom:1px solid #000}
+.mbar,.tbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 6px}
+.tbar{gap:2px;border-top:1px solid #383838}
+.tb,details.tool>summary{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:58px;padding:4px 6px;border:0;border-radius:6px;background:none;font-size:12px;white-space:nowrap}
+.tb:hover:not(:disabled){background:#3a3a3a}
+.tb.on{background:#2f6fd0;color:#fff}
+.tb svg,details.tool svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tb svg .fill,details.tool svg .fill{fill:currentColor}
+details.tool>summary.on{background:#2f6fd0;color:#fff}
+.sep{width:1px;align-self:stretch;margin:4px 6px;background:#444}
+body.nolist{grid-template-columns:0 1fr}
+body.nolist #list{display:none}
+.grp{display:flex;gap:4px;align-items:center;padding-right:8px;border-right:1px solid #444}
+button,select,input{font:inherit;background:#3a3a3a;color:#ddd;border:1px solid #555;border-radius:4px;padding:3px 8px}
+input[type=range]{padding:0;width:90px}
+input[type=number]{width:52px}
+button.on{background:#2f6fd0;border-color:#2f6fd0;color:#fff}
+#list{overflow:auto;background:#252525;border-right:1px solid #000}
+#list:empty::before{content:"폴더/이미지를 열거나 여기로 끌어다 놓으세요";display:block;padding:16px;color:#777}
+.item{display:flex;gap:6px;align-items:center;padding:4px;cursor:pointer;border-bottom:1px solid #2f2f2f}
+.item:hover{background:#2d2d2d}
+.item .grip{margin-left:auto;flex:none;padding:0 6px;color:#888;font-size:18px;line-height:1;cursor:grab;visibility:hidden}.item:hover .grip{visibility:visible}.item .grip:hover{color:#ddd}
+.item.sel{background:#2a3d5c}
+.item.cur{background:#2f4f80}
+.item.before{box-shadow:inset 0 3px #2f6fd0}.item.after{box-shadow:inset 0 -3px #2f6fd0}
+.item.b{box-shadow:inset 4px 0 #e0a030}
+.item img{width:56px;height:56px;object-fit:contain;flex:none;background:conic-gradient(#999 25%,#666 0 50%,#999 0 75%,#666 0) 0 0/12px 12px}
+.meta{overflow:hidden;font-size:11px;line-height:1.5}
+.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.alpha{color:#7d7}.opaque{color:#d96}.moved{color:#6af}
+#stage{position:relative;overflow:hidden;cursor:grab}
+#stage.panning{cursor:grabbing}
+#stage.picking{cursor:crosshair}
+canvas{display:block;width:100%;height:100%}
+#drop{position:absolute;inset:0;display:none;place-items:center;background:#2f6fd044;border:3px dashed #2f6fd0;font-size:22px;pointer-events:none}
+body.dragging #drop{display:grid}
+footer{grid-column:1/3;padding:4px 8px;background:#2a2a2a;border-top:1px solid #000;display:flex;gap:16px;white-space:nowrap;overflow:hidden}
+.hint{color:#888}
+details.menu{position:relative}
+summary{list-style:none;cursor:pointer;padding:4px 10px;border-radius:4px;user-select:none}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open]>summary{background:#3a3a3a}
+summary.on{background:#2f6fd0;color:#fff}
+.drop{position:absolute;top:calc(100% + 4px);left:0;z-index:10;min-width:240px;display:flex;flex-direction:column;padding:4px;background:#2d2d2d;border:1px solid #555;border-radius:6px;box-shadow:0 6px 20px #0008}
+.drop button{display:flex;justify-content:space-between;gap:16px;text-align:left;border:0;background:none;padding:5px 8px}
+.drop button:hover:not(:disabled){background:#2f6fd0;color:#fff}
+.drop button:disabled{color:#666}
+.drop kbd{font:inherit;color:#999}
+.drop button:hover kbd{color:#dde}
+.drop hr{border:0;border-top:1px solid #444;margin:4px 0;width:100%}
+.drop .row{display:flex;gap:6px;align-items:center;padding:4px 8px;white-space:nowrap}
+.drop .note{color:#888;font-size:11px}
+.drop.ctx{position:fixed;z-index:20;min-width:220px}
+#ctxTitle{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body>
+<header>
+  <div class="mbar">
+  <input type="file" id="dirIn" webkitdirectory hidden>
+  <input type="file" id="fileIn" accept="image/*" multiple hidden>
+  <input type="file" id="projIn" accept=".json" hidden>
+  <input type="file" id="sheetIn" accept="image/*,.json" multiple hidden>
+  <div class="grp">
+    <details class="menu"><summary>파일</summary><div class="drop">
+      <button id="openDir">폴더 열기</button>
+      <button id="openFiles">이미지 파일 열기</button>
+      <hr>
+      <button id="projOpen">프로젝트 열기</button>
+      <button id="projSave" title="이미지·순서·이동·프레임을 파일 하나로 저장">프로젝트 저장</button>
+      <hr>
+      <button id="save">선택한 이미지 PNG 저장 <kbd>Ctrl+S</kbd></button>
+      <button id="saveAll">이동한 것 모두 PNG 저장</button>
+      <button id="sheet" title="애니 프레임(체크한 것, 없으면 전체)을 한 장으로 + 위치 정보 JSON">스프라이트 시트 내보내기 (PNG+JSON)</button>
+      <button id="sheetOpen" title="PNG+JSON을 함께 고르면 JSON대로, PNG만 고르면 칸 크기를 입력해서 잘라 프레임으로">스프라이트 시트 불러오기…</button>
+      <hr>
+      <button id="clear">목록 비우기</button>
+    </div></details>
+    <details class="menu"><summary>편집</summary><div class="drop">
+      <button id="undo">되돌리기 <kbd>Ctrl+Z</kbd></button>
+      <button id="redo">다시 실행 <kbd>Ctrl+Y</kbd></button>
+      <hr>
+      <button id="dup" title="같은 프레임을 길게 보여줄 때">복제 <kbd>Ctrl+D</kbd></button>
+      <button id="remove" title="디스크 파일은 지우지 않음">목록에서 빼기 <kbd>Delete</kbd></button>
+      <button id="resetOff">이동 초기화 <kbd>R</kbd></button>
+    </div></details>
+    <details class="menu"><summary>보기</summary><div class="drop">
+      <div class="row">배경 <select id="bg">
+        <option value="checker">체크무늬</option>
+        <option value="#000">검정</option>
+        <option value="#fff">흰색</option>
+        <option value="#808080">회색</option>
+        <option value="#f0f">마젠타</option>
+        <option value="#0f0">초록</option>
+      </select></div>
+      <label class="row"><input type="checkbox" id="grid" checked> 픽셀 격자 (8배 이상)</label>
+      <label class="row"><input type="checkbox" id="smooth"> 부드럽게 보기</label>
+    </div></details>
+  </div>
+  <div class="grp">
+    <button data-mode="single" class="on">단일</button>
+    <button data-mode="compare">비교</button>
+    <button data-mode="anim">애니(겹치기)</button>
+  </div>
+  <div class="grp" id="gCompare" hidden>
+    <select id="cmpMode">
+      <option value="side">나란히</option>
+      <option value="slider">슬라이더</option>
+      <option value="overlay">겹치기</option>
+      <option value="diff">차이</option>
+    </select>
+    <input type="range" id="cmpVal" min="0" max="100" value="50" title="슬라이더 위치 / 겹치기 투명도">
+  </div>
+  <div class="grp" id="gAnim" hidden>
+    <button id="play">▶ 재생</button>
+    FPS <input type="number" id="fps" value="8" min="1" max="60">
+    잔상 <input type="number" id="onion" value="1" min="0" max="10">
+    <input type="range" id="onionOp" min="0" max="100" value="40" title="잔상 투명도">
+  </div>
+  </div>
+  <!-- 도구 모음: 아이콘 + 이름 -->
+  <div class="tbar">
+    <button class="tb" id="tList" title="왼쪽 목록 보이기/숨기기"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/></svg>목록보기</button>
+    <button class="tb" id="tFull" title="이미지 화면만 전체화면 (Esc: 나가기)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>전체화면</button>
+    <button class="tb" id="tPlay" title="애니(겹치기) 모드로 바꾸고 프레임 재생 / 다시 누르면 정지"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M10 9l5 3-5 3z" class="fill"/></svg>연속보기</button>
+    <span class="sep"></span>
+    <details class="menu tool"><summary id="bgMenu" title="배경 투명화"><svg viewBox="0 0 24 24"><path d="M4 20 15 9M17 3v4M21 7h-4M19 5l-2 2M12 4l1 2M20 12l-2-1"/></svg>배경 제거 ▾</summary><div class="drop">
+      <button id="bgAuto" title="테두리 색(단색·그려진 체크무늬)을 찾아 바깥 배경을 투명하게 (선택한 이미지 모두)">자동 제거 (테두리 기준)</button>
+      <button id="bgPick" title="켠 뒤 화면을 클릭하면 이어진 같은 색을 투명하게">색 클릭 제거 켜기/끄기 <kbd>Esc</kbd></button>
+      <button id="erode" title="투명한 곳과 닿은 바깥 테두리 1px을 지움 (남은 배경색 테두리 정리)">테두리 1px 깎기</button>
+      <hr>
+      <div class="row">허용 <input type="range" id="tol" min="1" max="60" value="12" title="값을 바꾸면 마지막 제거를 다시 적용"><span id="tolV">12</span></div>
+      <label class="row" title="이어지지 않은 곳(팔 사이 등)의 같은 색도 제거"><input type="checkbox" id="tolAll"> 떨어진 곳도 제거</label>
+      <label class="row" title="경계 픽셀을 반투명하게 해서 배경색 테두리를 줄임"><input type="checkbox" id="soft" checked> 부드러운 테두리</label>
+      <div class="row note">제거 후 허용값을 바꾸면 바로 다시 적용돼요</div>
+    </div></details>
+    <span class="sep"></span>
+    <button class="tb" id="tRotL" title="선택한 이미지를 왼쪽으로 90° 회전"><svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.6 10A8 8 0 1 1 6 16.5"/></svg>-90° 회전</button>
+    <button class="tb" id="tRotR" title="선택한 이미지를 오른쪽으로 90° 회전"><svg viewBox="0 0 24 24"><path d="M20 4v6h-6"/><path d="M19.4 10A8 8 0 1 0 18 16.5"/></svg>90° 회전</button>
+    <span class="sep"></span>
+    <button class="tb" id="zOut" title="축소 (−)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-5-5M7.5 10.5h6"/></svg>축소</button>
+    <button class="tb" id="zIn" title="확대 (+)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-5-5M7.5 10.5h6M10.5 7.5v6"/></svg>확대</button>
+    <button class="tb" id="z1" title="실제 크기 1:1 (1)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M8 9.5v5M16 9.5v5M12 10.5v.01M12 13.5v.01"/></svg>원본크기</button>
+    <button class="tb" id="zFit" title="화면에 맞춤 (0)"><svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>화면맞춤</button>
+    <details class="menu tool"><summary title="더 많은 도구"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" class="fill"/><circle cx="12" cy="12" r="1.3" class="fill"/><circle cx="19" cy="12" r="1.3" class="fill"/></svg>더보기 ▾</summary><div class="drop">
+      <button id="tFlipH" title="걷기 방향 바꿀 때 (선택한 이미지 모두)">좌우 반전</button>
+      <button id="tFlipV">상하 반전</button>
+      <hr>
+      <button id="alignFoot" title="선택한 이미지들의 캐릭터 발밑 가운데를 지금 보는 이미지에 맞춤">위치 맞추기: 발밑 기준</button>
+      <button id="alignCenter" title="캐릭터 중심을 지금 보는 이미지에 맞춤">위치 맞추기: 중심 기준</button>
+      <hr>
+      <button id="resizeSmooth" title="일반 그림 (부드럽게 줄이기)">크기 조절…</button>
+      <button id="resizePixel" title="도트 그림 (픽셀을 섞지 않음)">크기 조절 (픽셀 유지)…</button>
+    </div></details>
+  </div>
+</header>
+<div id="list"></div>
+<div id="stage"><canvas id="cv"></canvas><div id="drop">여기에 놓으세요 (이미지 / 폴더)</div></div>
+<footer><span id="st"></span><span id="pix"></span>
+  <span class="hint">휠: 확대/축소 · 드래그: 화면 이동 · 방향키: 1px 이동(Shift 10px) · , / . : 이전/다음 · Space: 애니 재생/정지 · 끌기 / Alt+↑↓: 순서 · Ctrl/Shift+클릭: 여러 장 · 우클릭: 메뉴 · 체크: 애니 프레임 · 작업은 자동 저장됨</span>
+</footer>
+<!-- 목록 우클릭 메뉴 -->
+<div id="ctx" class="drop ctx" hidden>
+  <div class="row note" id="ctxTitle"></div>
+  <button data-act="setB">이 이미지를 비교 대상(B)으로</button>
+  <button data-act="frame">애니 프레임에 넣기/빼기</button>
+  <hr>
+  <button data-for="dup">복제 <kbd>Ctrl+D</kbd></button>
+  <button data-for="remove">목록에서 빼기 <kbd>Delete</kbd></button>
+  <hr>
+  <button data-for="bgAuto">배경 자동 제거</button>
+  <button data-for="erode">테두리 1px 깎기</button>
+  <hr>
+  <button data-for="tRotL">-90° 회전</button>
+  <button data-for="tRotR">90° 회전</button>
+  <button data-for="tFlipH">좌우 반전</button>
+  <button data-for="tFlipV">상하 반전</button>
+  <hr>
+  <button data-for="alignFoot" title="2장 이상 선택했을 때">위치 맞추기: 발밑 기준</button>
+  <button data-for="resizeSmooth">크기 조절…</button>
+  <button data-for="resetOff">이동 초기화 <kbd>R</kbd></button>
+  <hr>
+  <button data-for="save">PNG 저장 <kbd>Ctrl+S</kbd></button>
+</div>
+<script>
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d'), stage = $('#stage'), list = $('#list');
+const items = []; // {name,url,img,w,h,alpha,dx,dy,frame,el}
+let cur = -1, bIdx = -1, mode = 'single', zoom = 1, panX = 0, panY = 0, timer = null, mouse = null;
+const GAP = 10;
+const isImg = f => f.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(f.name);
+
+/* ---------- 불러오기 ---------- */
+$('#openDir').onclick = () => $('#dirIn').click();
+$('#openFiles').onclick = () => $('#fileIn').click();
+$('#dirIn').onchange = $('#fileIn').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+// 빼거나 비운 이미지도 되돌리기로 살릴 수 있게 URL은 해제하지 않음
+const clearItems = () => { items.length = 0; list.innerHTML = ''; cur = bIdx = -1; pickFor = null; };
+$('#clear').onclick = () => { if (!items.length) return; pushUndo(); clearItems(); draw(); };
+// 뷰에서만 제거 (디스크 파일은 그대로)
+function removeSelected() {
+  const del = selected(); if (!del.length) return;
+  pushUndo();
+  const first = items.indexOf(del[0]), bIt = items[bIdx];
+  for (const it of del) { it.el.remove(); items.splice(items.indexOf(it), 1); }
+  pickFor = null; bIdx = items.indexOf(bIt);
+  cur = -2; // fit 하지 않도록
+  select(Math.min(first, items.length - 1));
+}
+$('#remove').onclick = removeSelected;
+
+addEventListener('dragover', e => { e.preventDefault(); if (!dragRow) document.body.classList.add('dragging'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+addEventListener('drop', async e => {
+  e.preventDefault(); document.body.classList.remove('dragging');
+  if (dragRow) return; // 목록 순서 바꾸기 중 (목록 밖에 놓음)
+  // dataTransfer는 await 뒤에 비워지므로 전부 동기적으로 먼저 꺼냄
+  const dt = [...e.dataTransfer.items].filter(i => i.kind === 'file');
+  const handles = dt.map(i => i.getAsFileSystemHandle?.());
+  const entries = dt.map(i => i.webkitGetAsEntry?.());
+  const plain = [...e.dataTransfer.files];
+  if (plain.some(f => /\.json$/i.test(f.name))) return importSheetFiles(plain); // 프로젝트 또는 시트 PNG+JSON
+  const files = [];
+  try { // 1순위: File System Access API
+    for (const h of await Promise.all(handles)) await walkHandle(h, files, '');
+  } catch (err) {
+    files.length = 0;
+    try { for (const en of entries) if (en) await walk(en, files, ''); } // 2순위: 예전 Entry API
+    catch (err2) {
+      console.error(err, err2);
+      files.length = 0; files.push(...plain.filter(f => f.type)); // 폴더가 아닌 낱개 파일만 살림
+      if (!files.length) return alert('이 브라우저 환경에서 폴더를 읽지 못했습니다.\nImageView.exe로 열거나 [폴더 열기] 버튼을 쓰세요.');
+    }
+  }
+  addFiles(files);
+});
+async function walkHandle(h, out, path) {
+  if (!h) throw new Error('no handle');
+  if (h.kind === 'file') { const f = await h.getFile(); f.relPath = path + f.name; out.push(f); }
+  else for await (const c of h.values()) await walkHandle(c, out, path + h.name + '/');
+}
+async function walk(en, out, path) {
+  if (en.isFile) {
+    const f = await new Promise((r, j) => en.file(r, j));
+    f.relPath = path + f.name; out.push(f);
+  } else if (en.isDirectory) {
+    const rd = en.createReader(); let batch;
+    do { // readEntries는 한 번에 최대 100개씩만 줌
+      batch = await new Promise((r, j) => rd.readEntries(r, j));
+      for (const c of batch) await walk(c, out, path + en.name + '/');
+    } while (batch.length);
+  }
+}
+
+function addFiles(files) {
+  const key = f => f.relPath || f.webkitRelativePath || f.name;
+  files = files.filter(isImg).sort((a, b) => key(a).localeCompare(key(b), undefined, { numeric: true }));
+  return addItems(files.map(f => ({ name: key(f), blob: f })));
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+// recs: [{name, blob, dx?, dy?, frame?, id?, key?}]  key = 저장소의 이미지 키 (픽셀을 고치면 새 키)
+async function addItems(recs, undoable = true) {
+  if (!recs.length) return;
+  if (undoable) pushUndo();
+  const added = recs.map(r => {
+    const it = { id: r.id || newId(), name: r.name, blob: r.blob, url: URL.createObjectURL(r.blob),
+      dx: r.dx || 0, dy: r.dy || 0, frame: !!r.frame, key: r.key || newId() };
+    items.push(it); addRow(it); return it;
+  });
+  for (const it of added) {
+    try {
+      it.img = await new Promise((r, j) => { const im = new Image(); im.onload = () => r(im); im.onerror = j; im.src = it.url; });
+      it.w = it.img.naturalWidth; it.h = it.img.naturalHeight; it.alpha = alphaRatio(it.img);
+    } catch { it.err = true; }
+    updateRow(it);
+    if (cur < 0 && it.img) select(items.indexOf(it));
+  }
+}
+
+/* 투명 픽셀 비율 (0 = 불투명) */
+function alphaRatio(img) {
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 255) n++;
+  return n / (c.width * c.height);
+}
+const alphaText = it => it.alpha ? `<span class="alpha">투명 ${(it.alpha * 100).toFixed(1)}%</span>` : '<span class="opaque">불투명(배경 있음)</span>';
+
+/* ---------- 목록 ---------- */
+function addRow(it) {
+  const d = document.createElement('div'); d.className = 'item';
+  d.innerHTML = '<input type="checkbox" title="체크한 것만 애니 재생·시트 내보내기에 사용 (없으면 전체)"><img loading="lazy"><div class="meta"><div class="name"></div><div class="info">로딩…</div></div><span class="grip" title="끌어서 순서 바꾸기">☰</span>';
+  d.querySelector('img').src = it.url; d.querySelector('img').draggable = false;
+  // 목록 안에서 끌어서 순서 바꾸기
+  d.draggable = true;
+  d.ondragstart = () => { if (!it.sel) select(items.indexOf(it)); dragRow = it; };
+  d.ondragend = () => { dragRow = null; d.parentNode && clearMarks(); };
+  d.ondragover = e => {
+    if (!dragRow) return; e.preventDefault(); e.stopPropagation(); clearMarks();
+    d.classList.add(e.offsetY < d.clientHeight / 2 ? 'before' : 'after');
+  };
+  d.ondrop = e => {
+    if (!dragRow) return; e.preventDefault(); e.stopPropagation();
+    let a = items.indexOf(it) + (d.classList.contains('after') ? 1 : 0);
+    while (items[a]?.sel) a++; // 선택된 줄 위에 놓으면 그 뒤 첫 미선택 줄 앞으로
+    clearMarks(); moveSel(items[a]);
+  };
+  d.querySelector('.name').textContent = it.name; d.title = it.name;
+  d.querySelector('input').checked = it.frame;
+  d.querySelector('input').onchange = e => { pushUndo(); it.frame = e.target.checked; draw(); };
+  d.onclick = e => {
+    if (e.target.type === 'checkbox') return;
+    const i = items.indexOf(it);
+    if (e.shiftKey && cur >= 0) { // 범위 선택
+      for (let k = Math.min(cur, i); k <= Math.max(cur, i); k++) items[k].sel = true;
+      cur = i; refresh();
+    } else if (e.ctrlKey || e.metaKey) { // 하나씩 추가/해제
+      it.sel = !it.sel;
+      if (it.sel) cur = i; else if (cur === i) { const s = selected(); cur = s.length ? items.indexOf(s[0]) : i; if (!s.length) it.sel = true; }
+      refresh();
+    } else select(i);
+  };
+  d.oncontextmenu = e => { e.preventDefault(); showCtx(e, it); };
+  it.el = d; list.append(d);
+}
+let dragRow = null;
+const clearMarks = () => document.querySelectorAll('.before,.after').forEach(el => el.classList.remove('before', 'after'));
+// 선택된 것 (없으면 현재 이미지)
+const selected = () => { const s = items.filter(i => i.sel); return s.length || !items[cur] ? s : [items[cur]]; };
+// 선택된 이미지들을 anchor 바로 앞으로 모음 (anchor 없으면 맨 끝)
+function moveSel(anchor) {
+  const s = selected(); if (!s.length || anchor?.sel) return;
+  const curIt = items[cur], bIt = items[bIdx];
+  const rest = items.filter(i => !s.includes(i));
+  const at = anchor ? rest.indexOf(anchor) : rest.length;
+  if (rest.slice(0, at).every((x, k) => items[k] === x) && s.every((x, k) => items[at + k] === x)) return; // 제자리
+  pushUndo();
+  items.splice(0, items.length, ...rest.slice(0, at), ...s, ...rest.slice(at));
+  list.append(...items.map(i => i.el));
+  cur = items.indexOf(curIt); bIdx = items.indexOf(bIt);
+  refresh();
+}
+function moveSelBy(dir) {
+  const s = selected(); if (!s.length) return;
+  const f = items.indexOf(s[0]), l = items.indexOf(s[s.length - 1]);
+  if (dir < 0 && f > 0) moveSel(items[f - 1]);
+  if (dir > 0 && l < items.length - 1) moveSel(items[l + 2]); // 다음 한 장 뒤로
+}
+function updateRow(it) {
+  if (!it.w && !it.err) return; // 아직 로딩 중
+  it.el.querySelector('.info').innerHTML = it.err ? '읽기 실패' :
+    `${it.w}×${it.h} · ${alphaText(it)}` + (it.dx || it.dy ? ` · <span class="moved">이동 ${it.dx},${it.dy}</span>` : '');
+}
+function select(i) {
+  const first = cur === -1; cur = i;
+  items.forEach(x => x.sel = false); if (items[i]) items[i].sel = true;
+  items[i]?.el.scrollIntoView({ block: 'nearest' });
+  first ? fit() : refresh();
+}
+function refresh() {
+  items.forEach((it, i) => { it.el.classList.toggle('cur', i === cur); it.el.classList.toggle('b', i === bIdx); it.el.classList.toggle('sel', !!it.sel); });
+  draw();
+}
+const frames = () => { const f = items.filter(i => i.frame && i.img); return f.length ? f : items.filter(i => i.img); };
+function step(s) {
+  const l = mode === 'anim' ? frames() : items.filter(i => i.img); if (!l.length) return;
+  const i = l.indexOf(items[cur]);
+  select(items.indexOf(l[(i + s + l.length) % l.length]));
+}
+
+/* ---------- 모드 / 컨트롤 ---------- */
+function setMode(m) {
+  mode = m;
+  if (m !== 'anim' && timer) play(); // 애니 모드를 벗어나면 재생 정지
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  $('#gCompare').hidden = m !== 'compare'; $('#gAnim').hidden = m !== 'anim';
+  if (m === 'compare' && bIdx < 0) bIdx = items.findIndex((it, i) => i !== cur && it.img);
+  refresh();
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+['cmpMode', 'cmpVal', 'onion', 'onionOp', 'bg', 'grid', 'smooth'].forEach(id => $('#' + id).oninput = draw);
+function play() {
+  if (timer) { clearInterval(timer); timer = null; }
+  else timer = setInterval(() => step(1), 1000 / Math.max(1, +$('#fps').value || 8));
+  $('#play').textContent = timer ? '■ 정지' : '▶ 재생';
+  $('#tPlay').classList.toggle('on', !!timer);
+}
+$('#play').onclick = play;
+$('#fps').onchange = () => { if (timer) { play(); play(); } };
+document.addEventListener('click', e => { if (e.target.tagName === 'BUTTON') e.target.blur(); }); // Space가 버튼을 다시 누르지 않게
+/* 메뉴: 바깥 클릭·항목 클릭 시 닫힘, 하나 열려 있으면 마우스만 올려도 옆 메뉴로 전환 */
+const menus = [...document.querySelectorAll('details.menu')];
+document.addEventListener('click', e => {
+  const m = e.target.closest('details.menu');
+  menus.forEach(d => { if (d !== m || e.target.closest('.drop button')) d.open = false; });
+});
+menus.forEach(d => d.querySelector('summary').onmouseenter = () => {
+  if (menus.some(x => x.open && x !== d)) menus.forEach(x => x.open = x === d);
+});
+
+/* ---------- 확대/이동 ---------- */
+function zoomBy(f, mx = stage.clientWidth / 2, my = stage.clientHeight / 2) {
+  const z = Math.min(64, Math.max(0.02, zoom * f));
+  panX = mx - (mx - panX) * z / zoom; panY = my - (my - panY) * z / zoom; zoom = z; draw();
+}
+function fit() {
+  const A = items[cur]; if (!A?.img) return refresh();
+  const B = items[bIdx];
+  const side = mode === 'compare' && $('#cmpMode').value === 'side' && B?.img;
+  const w = side ? A.w + GAP + B.w : A.w, h = side ? Math.max(A.h, B.h) : A.h;
+  zoom = Math.min(stage.clientWidth / w, stage.clientHeight / h) * 0.95;
+  panX = (stage.clientWidth - w * zoom) / 2; panY = (stage.clientHeight - h * zoom) / 2; refresh();
+}
+$('#zIn').onclick = () => zoomBy(1.25); $('#zOut').onclick = () => zoomBy(0.8);
+$('#zFit').onclick = fit; $('#z1').onclick = () => zoomBy(1 / zoom);
+stage.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.offsetX, e.offsetY); }, { passive: false });
+let drag = null;
+let downAt = null;
+stage.onpointerdown = e => { drag = { x: e.clientX - panX, y: e.clientY - panY }; downAt = [e.clientX, e.clientY]; stage.setPointerCapture(e.pointerId); stage.classList.add('panning'); };
+stage.onpointerup = e => {
+  drag = null; stage.classList.remove('panning');
+  // 색 클릭 제거: 끌지 않고 클릭만 했을 때
+  if (picking && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 4) {
+    const r = stage.getBoundingClientRect(); pickBg(e.clientX - r.left, e.clientY - r.top);
+  }
+  downAt = null;
+};
+stage.onpointermove = e => {
+  if (drag) { panX = e.clientX - drag.x; panY = e.clientY - drag.y; draw(); }
+  mouse = [e.offsetX, e.offsetY]; showPixel();
+};
+stage.onpointerleave = () => { mouse = null; showPixel(); };
+new ResizeObserver(() => { const d = devicePixelRatio; cv.width = stage.clientWidth * d; cv.height = stage.clientHeight * d; draw(); }).observe(stage);
+
+/* ---------- 키보드 ---------- */
+addEventListener('keydown', e => {
+  if (e.target.type === 'number') return;
+  const s = e.shiftKey ? 10 : 1;
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveSelBy(e.key === 'ArrowUp' ? -1 : 1); }
+  const mv = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+  if (mv) { // 선택된 모든 이미지를 함께 이동
+    e.preventDefault();
+    const s = selected().filter(it => it.img); if (!s.length) return;
+    pushUndo(true);
+    s.forEach(it => { it.dx += mv[0]; it.dy += mv[1]; updateRow(it); });
+    return draw();
+  }
+  const lk = e.key.toLowerCase();
+  if (e.ctrlKey && (lk === 'y' || (lk === 'z' && e.shiftKey))) { e.preventDefault(); return redo(); }
+  if (e.ctrlKey && lk === 'z') { e.preventDefault(); return undo(); }
+  if (e.ctrlKey && lk === 'd') { e.preventDefault(); return duplicateSel(); }
+  if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveSelected(); return; }
+  if (e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape' && !ctxEl.hidden) return hideCtx();
+  if (e.key === 'Escape' && picking) return setPicking(false);
+  const k = { ',': () => step(-1), '.': () => step(1), ' ': () => $('#tPlay').click(), '0': fit, '1': () => zoomBy(1 / zoom),
+    '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(0.8), Delete: removeSelected, r: resetOff, R: resetOff }[e.key];
+  if (k) { e.preventDefault(); k(); }
+});
+
+/* ---------- 이동 저장 ---------- */
+function resetOff() {
+  const s = selected().filter(it => it.dx || it.dy); if (!s.length) return;
+  pushUndo(); s.forEach(it => { it.dx = it.dy = 0; updateRow(it); }); draw();
+}
+const saveSelected = () => selected().filter(it => it.img).forEach((it, i) => setTimeout(() => exportItem(it), i * 300));
+$('#resetOff').onclick = resetOff;
+function exportItem(it) {
+  const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
+  c.getContext('2d').drawImage(it.img, it.dx, it.dy); // 밖으로 나간 픽셀은 잘림, 빈 곳은 투명
+  c.toBlob(b => download(b, it.name.split('/').pop().replace(/\.\w+$/, '') + '.png'), 'image/png');
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- 되돌리기 / 다시 실행 ---------- */
+const undoStack = [], redoStack = []; let lastNudge = 0;
+const PIXEL_FIELDS = ['dx', 'dy', 'frame', 'blob', 'url', 'img', 'key', 'alpha', 'w', 'h'];
+const snap = () => ({ list: items.slice(), st: items.map(it => Object.fromEntries(PIXEL_FIELDS.map(f => [f, it[f]]))), cur: items[cur], b: items[bIdx] });
+// 바뀌기 직전에 호출. coalesce: 연속 방향키 이동은 한 번으로 묶음
+function pushUndo(coalesce) {
+  const now = Date.now(); lastBg = null;
+  if (!(coalesce && now - lastNudge < 800)) { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); }
+  lastNudge = coalesce ? now : 0; redoStack.length = 0;
+  saveSoon(); updUndoBtns();
+}
+function restore(s) {
+  items.splice(0, items.length, ...s.list);
+  items.forEach((it, i) => {
+    for (const [f, v] of Object.entries(s.st[i])) if (v !== undefined) it[f] = v; // 로딩 중에 찍힌 값은 건너뜀
+    it.el.querySelector('input').checked = it.frame;
+    if (it.url && it.el.querySelector('img').src !== it.url) it.el.querySelector('img').src = it.url;
+    updateRow(it);
+  });
+  list.replaceChildren(...items.map(it => it.el));
+  bIdx = items.indexOf(s.b); pickFor = null;
+  const c = items.indexOf(s.cur);
+  const wasEmpty = cur === -1; // 비어 있던 경우만 화면 맞춤, 여러 장 선택은 유지
+  cur = c >= 0 ? c : Math.min(0, items.length - 1);
+  if (items[cur]) items[cur].sel = true;
+  wasEmpty && cur >= 0 ? fit() : refresh();
+  saveSoon();
+}
+function undo() { if (busy) return; lastBg = null; if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); lastNudge = 0; updUndoBtns(); }
+function redo() { if (busy) return; lastBg = null; if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); lastNudge = 0; updUndoBtns(); }
+function updUndoBtns() { $('#undo').disabled = !undoStack.length; $('#redo').disabled = !redoStack.length; }
+$('#undo').onclick = undo; $('#redo').onclick = redo;
+
+/* ---------- 배경 투명화 ---------- */
+let picking = false, lastBg = null; // lastBg: 허용 범위를 바꾸면 다시 적용할 마지막 제거 작업
+function setPicking(on) { picking = on; $('#bgMenu').classList.toggle('on', on); stage.classList.toggle('picking', on); } // 켜져 있으면 메뉴 제목이 파랗게
+$('#bgPick').onclick = () => setPicking(!picking);
+$('#bgAuto').onclick = () => applyBg({ auto: true });
+$('#tol').oninput = () => { $('#tolV').textContent = $('#tol').value; };
+$('#tol').onchange = $('#tolAll').onchange = $('#soft').onchange = () => {
+  const op = lastBg; if (!op || busy) return;
+  undo(); redoStack.length = 0; return applyBg(op).then(updUndoBtns);
+};
+function pickBg(mx, my) {
+  const A = items[cur]; if (!A?.img) return;
+  const x = Math.floor((mx - panX) / zoom) - A.dx, y = Math.floor((my - panY) / zoom) - A.dy;
+  if (x < 0 || y < 0 || x >= A.w || y >= A.h) return;
+  if (pickFor !== A) { pick.width = A.w; pick.height = A.h; pctx.drawImage(A.img, 0, 0); pickFor = A; }
+  const p = pctx.getImageData(x, y, 1, 1).data;
+  if (p[3] === 0) return; // 이미 투명
+  applyBg({ seed: [x, y], color: [p[0], p[1], p[2]] });
+}
+// 테두리에서 많이 나오는 색들 (단색이면 1개, 체크무늬면 2개 정도)
+function borderPalette(d, w, h) {
+  const bins = new Map(); let total = 0;
+  const add = p => {
+    const i = p * 4; if (d[i + 3] < 128) return; total++;
+    const k = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | d[i + 2] >> 4;
+    const b = bins.get(k) || [0, 0, 0, 0]; b[0] += d[i]; b[1] += d[i + 1]; b[2] += d[i + 2]; b[3]++; bins.set(k, b);
+  };
+  for (let x = 0; x < w; x++) { add(x); add((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { add(y * w); add(y * w + w - 1); }
+  const pal = []; let acc = 0;
+  for (const b of [...bins.values()].sort((a, b) => b[3] - a[3])) {
+    if (acc >= total * 0.9 || pal.length >= 6) break;
+    pal.push([b[0] / b[3], b[1] / b[3], b[2] / b[3]]); acc += b[3];
+  }
+  return pal;
+}
+// d: RGBA, pal: 배경색들, seeds: 시작 픽셀, tol: 0~100 (RGB 거리 %)
+function eraseBg(d, w, h, pal, seeds, tol, global, soft) {
+  const n = w * h, seen = new Uint8Array(n), softTol = tol * 1.6;
+  const dist = i => { // 가장 가까운 배경색까지 거리 (0~100)
+    let m = Infinity;
+    for (const c of pal) { const r = d[i] - c[0], g = d[i + 1] - c[1], b = d[i + 2] - c[2]; m = Math.min(m, r * r + g * g + b * b); }
+    return Math.sqrt(m) / 4.41;
+  };
+  const hit = p => { // true면 배경 → 계속 퍼짐
+    const i = p * 4; if (d[i + 3] === 0) return true;
+    const m = dist(i);
+    if (m <= tol) { d[i + 3] = 0; return true; }
+    if (soft && m <= softTol) d[i + 3] = Math.min(d[i + 3], Math.round(255 * (m - tol) / (softTol - tol)));
+    return false;
+  };
+  if (global) { for (let p = 0; p < n; p++) { const i = p * 4; if (d[i + 3] && dist(i) <= tol) d[i + 3] = 0; } }
+  const stack = [];
+  for (const p of seeds) if (!seen[p]) { seen[p] = 1; if (hit(p)) stack.push(p); }
+  while (stack.length) {
+    const p = stack.pop(), x = p % w;
+    if (x > 0 && !seen[p - 1]) { seen[p - 1] = 1; if (hit(p - 1)) stack.push(p - 1); }
+    if (x < w - 1 && !seen[p + 1]) { seen[p + 1] = 1; if (hit(p + 1)) stack.push(p + 1); }
+    if (p >= w && !seen[p - w]) { seen[p - w] = 1; if (hit(p - w)) stack.push(p - w); }
+    if (p < n - w && !seen[p + w]) { seen[p + w] = 1; if (hit(p + w)) stack.push(p + w); }
+  }
+}
+let busy = false; // 처리 중에는 되돌리기/다른 제거를 막음
+async function applyBg(op) {
+  op.targets ??= selected().filter(it => it.img);
+  if (busy || !op.targets.length) return;
+  busy = true;
+  try { await applyBgRun(op); } finally { busy = false; document.body.style.cursor = ''; }
+}
+async function applyBgRun(op) {
+  const tol = +$('#tol').value, global = $('#tolAll').checked, soft = $('#soft').checked;
+  pushUndo();
+  document.body.style.cursor = 'wait';
+  for (const it of op.targets) {
+    const w = it.w, h = it.h, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(it.img, 0, 0);
+    const im = x.getImageData(0, 0, w, h), d = im.data;
+    let pal, seeds = [];
+    if (op.auto) {
+      pal = borderPalette(d, w, h);
+      for (let X = 0; X < w; X++) seeds.push(X, (h - 1) * w + X);
+      for (let Y = 0; Y < h; Y++) seeds.push(Y * w, Y * w + w - 1);
+    } else {
+      const [sx, sy] = op.seed; if (sx >= w || sy >= h) continue;
+      pal = [op.color]; seeds = [sy * w + sx];
+    }
+    if (!pal.length) continue; // 테두리가 이미 전부 투명
+    eraseBg(d, w, h, pal, seeds, tol, global, soft);
+    x.putImageData(im, 0, 0);
+    await setPixels(it, await new Promise(r => c.toBlob(r, 'image/png')));
+  }
+  lastBg = op; draw(); saveSoon();
+}
+/* ---------- 도구 모음: 목록보기 · 전체화면 · 연속보기 · 회전/반전 ---------- */
+$('#tList').onclick = () => $('#tList').classList.toggle('on', !document.body.classList.toggle('nolist'));
+$('#tList').classList.add('on');
+$('#tFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen();
+document.addEventListener('fullscreenchange', () => $('#tFull').classList.toggle('on', !!document.fullscreenElement));
+$('#tPlay').onclick = () => { if (mode !== 'anim') { setMode('anim'); if (!timer) play(); } else play(); };
+$('#tRotL').onclick = () => transformSel('ccw');
+$('#tRotR').onclick = () => transformSel('cw');
+$('#tFlipH').onclick = () => transformSel('fh');
+$('#tFlipV').onclick = () => transformSel('fv');
+$('#sheet').onclick = () => exportSheet(); $('#dup').onclick = () => duplicateSel(); $('#erode').onclick = () => erodeSel();
+$('#alignFoot').onclick = () => alignSel('foot'); $('#alignCenter').onclick = () => alignSel('center');
+$('#resizeSmooth').onclick = () => resizeSel(false); $('#resizePixel').onclick = () => resizeSel(true);
+const newCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+// 선택한 이미지 모두에 fn(it) → 새 canvas 적용. 되돌리기는 한 번
+async function editSel(fn) {
+  const s = selected().filter(it => it.img); if (busy || !s.length) return;
+  busy = true; pushUndo();
+  try {
+    for (const it of s) { const c = fn(it); if (c) await setPixels(it, await new Promise(r => c.toBlob(r, 'image/png'))); }
+  } finally { busy = false; }
+  draw(); saveSoon();
+}
+// 회전·반전. 이동값(dx,dy)도 같이 돌려서 보이는 모습 그대로 변환
+const transformSel = kind => editSel(it => {
+  const rot = kind === 'cw' || kind === 'ccw', [c, x] = newCanvas(rot ? it.h : it.w, rot ? it.w : it.h), W = c.width, H = c.height;
+  if (kind === 'cw') { x.translate(W, 0); x.rotate(Math.PI / 2); [it.dx, it.dy] = [-it.dy, it.dx]; }
+  else if (kind === 'ccw') { x.translate(0, H); x.rotate(-Math.PI / 2); [it.dx, it.dy] = [it.dy, -it.dx]; }
+  else if (kind === 'fh') { x.translate(W, 0); x.scale(-1, 1); it.dx = -it.dx; }
+  else { x.translate(0, H); x.scale(1, -1); it.dy = -it.dy; }
+  x.drawImage(it.img, 0, 0); return c;
+});
+// 크기 조절. pixel=true면 픽셀을 섞지 않음(도트용)
+function resizeSel(pixel) {
+  const v = prompt('새 크기를 입력하세요.\n퍼센트: 50%   또는   가로x세로: 64x64', '50%'); if (!v) return;
+  const p = v.match(/^\s*(\d+(?:\.\d+)?)\s*%\s*$/), wh = v.match(/^\s*(\d+)\s*[x×*]\s*(\d+)\s*$/i);
+  if (!p && !wh) return alert('형식이 맞지 않아요. 예: 50% 또는 64x64');
+  editSel(it => {
+    const W = p ? Math.round(it.w * p[1] / 100) : +wh[1], H = p ? Math.round(it.h * p[1] / 100) : +wh[2];
+    if (W < 1 || H < 1 || W > 8192 || H > 8192) return null;
+    it.dx = Math.round(it.dx * W / it.w); it.dy = Math.round(it.dy * H / it.h);
+    const [c, x] = newCanvas(W, H); x.imageSmoothingEnabled = !pixel; x.imageSmoothingQuality = 'high';
+    x.drawImage(it.img, 0, 0, W, H); return c;
+  });
+}
+// 투명한 곳과 닿은 바깥 테두리 1px 제거 → 배경 제거 후 남은 배경색 테두리 정리
+const erodeSel = () => editSel(it => {
+  const [c, x] = newCanvas(it.w, it.h), w = it.w, h = it.h; x.drawImage(it.img, 0, 0);
+  const im = x.getImageData(0, 0, w, h), d = im.data, a = new Uint8Array(w * h);
+  for (let p = 0; p < w * h; p++) a[p] = d[p * 4 + 3] > 0;
+  for (let p = 0; p < w * h; p++) {
+    if (!a[p]) continue; const X = p % w;
+    if ((X > 0 && !a[p - 1]) || (X < w - 1 && !a[p + 1]) || (p >= w && !a[p - w]) || (p < w * h - w && !a[p + w])) d[p * 4 + 3] = 0;
+  }
+  x.putImageData(im, 0, 0); return c;
+});
+// 불투명 픽셀이 있는 범위 (원본 좌표)
+function bbox(it) {
+  const [c, x] = newCanvas(it.w, it.h); x.drawImage(it.img, 0, 0);
+  const d = x.getImageData(0, 0, it.w, it.h).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let p = 0; p < it.w * it.h; p++) if (d[p * 4 + 3] > 32) { const X = p % it.w, Y = (p / it.w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+// 선택한 이미지들의 캐릭터 위치를 기준 이미지(현재 보고 있는 것)에 맞춤. mode: foot(발밑 가운데) | center
+function alignSel(mode) {
+  const s = selected().filter(it => it.img); if (s.length < 2) return alert('맞출 이미지를 2장 이상 선택하세요. (Ctrl/Shift+클릭)');
+  const ref = s.includes(items[cur]) ? items[cur] : s[0];
+  const anchor = it => { const b = bbox(it); return b && [(b.x0 + b.x1) / 2 + it.dx, (mode === 'foot' ? b.y1 : (b.y0 + b.y1) / 2) + it.dy]; };
+  const ra = anchor(ref); if (!ra) return;
+  pushUndo();
+  for (const it of s) {
+    const a = it !== ref && anchor(it); if (!a) continue;
+    it.dx += Math.round(ra[0] - a[0]); it.dy += Math.round(ra[1] - a[1]); updateRow(it);
+  }
+  draw();
+}
+// 선택한 이미지를 바로 아래에 복제 (같은 프레임을 길게 보여줄 때)
+function duplicateSel() {
+  const s = selected().filter(it => it.img); if (!s.length) return; // 로딩 중인 건 복제하지 않음
+  pushUndo();
+  for (const it of s) {
+    const cp = { ...it, id: newId(), name: it.name.replace(/(\.\w+)?$/, '_복사$1'), sel: false };
+    items.splice(items.indexOf(it) + 1, 0, cp); addRow(cp); updateRow(cp);
+  }
+  list.append(...items.map(i => i.el)); refresh();
+}
+/* ---------- 목록 우클릭 메뉴 ---------- */
+const ctxEl = $('#ctx'); let ctxItem = null, ctxPrev = null;
+function showCtx(e, it) {
+  ctxItem = it; ctxPrev = items[cur];
+  if (!it.sel) select(items.indexOf(it)); // 선택 안 된 줄이면 그 줄만 선택 (탐색기와 같음)
+  const n = selected().length;
+  $('#ctxTitle').textContent = n > 1 ? `선택한 이미지 ${n}장` : it.name;
+  ctxEl.querySelector('[data-act=setB]').disabled = ctxPrev === it || !ctxPrev; // 보던 이미지와 비교
+  ctxEl.querySelector('[data-for=alignFoot]').disabled = n < 2;
+  ctxEl.hidden = false;
+  const r = ctxEl.getBoundingClientRect(); // 화면 밖으로 나가지 않게
+  ctxEl.style.left = Math.max(0, Math.min(e.clientX, innerWidth - r.width - 4)) + 'px';
+  ctxEl.style.top = Math.max(0, Math.min(e.clientY, innerHeight - r.height - 4)) + 'px';
+}
+const hideCtx = () => { ctxEl.hidden = true; };
+ctxEl.onclick = e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  hideCtx();
+  if (b.dataset.for) return $('#' + b.dataset.for).click(); // 메뉴/도구 모음의 같은 기능 실행
+  if (b.dataset.act === 'setB') { // 우클릭한 이미지 = B, 보던 이미지 = A
+    select(items.indexOf(ctxPrev)); bIdx = items.indexOf(ctxItem);
+    if (mode !== 'compare') setMode('compare'); else refresh();
+  }
+  if (b.dataset.act === 'frame') {
+    const s = selected(); pushUndo(); const on = !s.every(i => i.frame);
+    s.forEach(i => { i.frame = on; i.el.querySelector('input').checked = on; }); draw();
+  }
+};
+ctxEl.oncontextmenu = e => e.preventDefault();
+document.addEventListener('pointerdown', e => { if (!ctxEl.hidden && !e.target.closest('#ctx')) hideCtx(); });
+addEventListener('blur', hideCtx); list.addEventListener('scroll', hideCtx);
+
+/* ---------- 스프라이트 시트 불러오기 ---------- */
+$('#sheetOpen').onclick = () => $('#sheetIn').click();
+$('#sheetIn').onchange = e => { importSheetFiles([...e.target.files]); e.target.value = ''; };
+// files: PNG + JSON(이 뷰어·Aseprite·TexturePacker 형식) 또는 PNG만(칸 크기 입력)
+async function importSheetFiles(files) {
+  const json = files.find(f => /\.json$/i.test(f.name)), imgs = files.filter(isImg);
+  if (json) {
+    let p; try { p = JSON.parse(await json.text()); } catch { return alert('JSON 파일을 읽지 못했어요.'); }
+    if (p.app === 'ImageView') return openProject(json);
+    const want = String(p.image || p.meta?.image || '').split(/[\\/]/).pop();
+    const img = imgs.find(f => f.name === want) || imgs[0];
+    if (!img) return alert('시트 PNG도 함께 선택하거나 끌어다 놓으세요.');
+    const list = Array.isArray(p.frames) ? p.frames : Object.entries(p.frames || {}).map(([name, f]) => ({ name, ...f }));
+    const rects = list.map(f => { const r = f.frame || f; return { name: f.name || f.filename, x: +r.x, y: +r.y, w: +r.w, h: +r.h }; })
+      .filter(r => r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0);
+    if (!rects.length) return alert('JSON에서 프레임 정보를 찾지 못했어요.');
+    return sliceSheet(img, rects, false);
+  }
+  if (!imgs.length) return;
+  const v = prompt('칸 크기를 입력하세요. (예: 64x64)\n빈 칸은 건너뜁니다.', '64x64'); if (!v) return;
+  const m = v.match(/^\s*(\d+)\s*[x×*]\s*(\d+)\s*$/i); if (!m || !+m[1] || !+m[2]) return alert('형식이 맞지 않아요. 예: 64x64');
+  for (const img of imgs) {
+    const bm = await createImageBitmap(img), rects = [];
+    for (let y = 0; y + +m[2] <= bm.height; y += +m[2]) for (let x = 0; x + +m[1] <= bm.width; x += +m[1]) rects.push({ x, y, w: +m[1], h: +m[2] });
+    bm.close(); await sliceSheet(img, rects, true);
+  }
+}
+async function sliceSheet(file, rects, skipEmpty) {
+  const bm = await createImageBitmap(file), base = file.name.replace(/\.\w+$/, ''), recs = [];
+  for (const [i, r] of rects.entries()) {
+    const [c, x] = newCanvas(r.w, r.h); x.drawImage(bm, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    if (skipEmpty) { const d = x.getImageData(0, 0, r.w, r.h).data; let any = false; for (let k = 3; k < d.length && !any; k += 4) any = d[k] > 0; if (!any) continue; }
+    recs.push({ name: r.name || `${base}_${String(i + 1).padStart(2, '0')}.png`, blob: await new Promise(res => c.toBlob(res, 'image/png')) });
+  }
+  bm.close();
+  if (!recs.length) return alert('잘라낸 프레임이 없어요. 칸 크기를 확인하세요.');
+  await addItems(recs); // 목록 끝에 추가 (Ctrl+Z로 취소)
+}
+// 스프라이트 시트: 애니 프레임(체크한 것, 없으면 전체)을 같은 크기 칸에 배치 + 위치 정보 JSON
+async function exportSheet() {
+  const F = frames(); if (!F.length) return alert('내보낼 이미지가 없습니다.');
+  const v = prompt(`프레임 ${F.length}장을 시트로 만듭니다.\n한 줄에 몇 칸? (가로 한 줄이면 ${F.length})`, F.length); if (!v) return;
+  const cols = Math.max(1, Math.min(F.length, parseInt(v) || F.length)), rows = Math.ceil(F.length / cols);
+  const cw = Math.max(...F.map(f => f.w)), ch = Math.max(...F.map(f => f.h)), fps = Math.max(1, +$('#fps').value || 8);
+  const [c, x] = newCanvas(cols * cw, rows * ch), cells = [];
+  F.forEach((f, i) => {
+    const cx = (i % cols) * cw, cy = ((i / cols) | 0) * ch, ox = cx + ((cw - f.w) >> 1), oy = cy + ch - f.h; // 칸 안에서 가운데·아래 맞춤
+    x.save(); x.beginPath(); x.rect(ox, oy, f.w, f.h); x.clip(); x.drawImage(f.img, ox + f.dx, oy + f.dy); x.restore();
+    cells.push({ name: f.name, x: cx, y: cy, w: cw, h: ch, duration: Math.round(1000 / fps) });
+  });
+  const base = 'spritesheet';
+  download(await new Promise(r => c.toBlob(r, 'image/png')), base + '.png');
+  const meta = { image: base + '.png', size: { w: c.width, h: c.height }, frame: { w: cw, h: ch }, cols, rows, fps, frames: cells };
+  setTimeout(() => download(new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' }), base + '.json'), 300);
+}
+// 이미지 픽셀 교체 (되돌리기는 snap의 blob/img/url/key로 복구)
+async function setPixels(it, blob) {
+  const url = URL.createObjectURL(blob), img = new Image(); img.src = url; await img.decode();
+  Object.assign(it, { blob, url, img, key: newId(), alpha: alphaRatio(img), w: img.naturalWidth, h: img.naturalHeight });
+  it.el.querySelector('img').src = url; if (pickFor === it) pickFor = null; updateRow(it);
+}
+
+/* ---------- 자동 저장: 새로고침·재실행해도 작업 유지 (IndexedDB) ---------- */
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('imageview', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('blobs'); r.result.createObjectStore('state'); };
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+async function tx(store, mode, fn) {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode), r = fn(t.objectStore(store));
+    t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error);
+  });
+}
+let saveTimer; const storedKeys = new Set();
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveState, 500); }
+async function saveState() {
+  try {
+    for (const it of items) if (!storedKeys.has(it.key)) { const k = it.key; await tx('blobs', 'readwrite', s => s.put(it.blob, k)); storedKeys.add(k); }
+    await tx('state', 'readwrite', s => s.put({ items: items.map(it => ({ id: it.id, key: it.key, name: it.name, dx: it.dx, dy: it.dy, frame: it.frame })) }, 'session'));
+  } catch (e) { console.warn('자동 저장 실패', e); }
+}
+(async function restoreSession() {
+  try {
+    const st = await tx('state', 'readonly', s => s.get('session'));
+    const recs0 = (st?.items || []).map(r => ({ ...r, key: r.key || r.id })); // 예전 저장본은 id가 키
+    const keep = new Set(recs0.map(r => r.key));
+    const keys = await tx('blobs', 'readonly', s => s.getAllKeys());
+    await tx('blobs', 'readwrite', s => keys.filter(k => !keep.has(k)).forEach(k => s.delete(k))); // 버려진 이미지 정리
+    const recs = [];
+    for (const r of recs0) {
+      const blob = await tx('blobs', 'readonly', s => s.get(r.key));
+      if (blob) { recs.push({ ...r, blob }); storedKeys.add(r.key); }
+    }
+    await addItems(recs, false);
+  } catch (e) { console.warn('자동 복원 실패', e); }
+})();
+
+/* ---------- 프로젝트 파일 (이미지 포함, 다른 PC로 옮길 때) ---------- */
+const toDataURL = b => new Promise((r, j) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = j; f.readAsDataURL(b); });
+$('#projSave').onclick = async () => {
+  if (!items.length) return alert('저장할 이미지가 없습니다.');
+  const p = { app: 'ImageView', version: 1,
+    items: await Promise.all(items.map(async it => ({ name: it.name, dx: it.dx, dy: it.dy, frame: it.frame, data: await toDataURL(it.blob) }))) };
+  const base = items[0].name.includes('/') ? items[0].name.split('/')[0] : 'project';
+  download(new Blob([JSON.stringify(p)], { type: 'application/json' }), base + '.imageview.json');
+};
+$('#projOpen').onclick = () => $('#projIn').click();
+$('#projIn').onchange = e => { if (e.target.files[0]) openProject(e.target.files[0]); e.target.value = ''; };
+async function openProject(file) {
+  let recs;
+  try {
+    const p = JSON.parse(await file.text());
+    if (p.app !== 'ImageView' || !Array.isArray(p.items)) throw new Error('not a project');
+    recs = await Promise.all(p.items.map(async r => ({
+      name: String(r.name), dx: r.dx | 0, dy: r.dy | 0, frame: !!r.frame, blob: await (await fetch(r.data)).blob() })));
+  } catch (err) { console.error(err); return alert('ImageView 프로젝트 파일이 아닙니다.'); }
+  if (timer) play();
+  pushUndo(); clearItems(); addItems(recs, false); // 현재 목록을 바꿈 (Ctrl+Z로 이전 목록 복구)
+}
+updUndoBtns();
+$('#save').onclick = saveSelected;
+$('#saveAll').onclick = () => {
+  const m = items.filter(it => it.img && (it.dx || it.dy));
+  if (!m.length) return alert('이동한 이미지가 없습니다.');
+  m.forEach((it, i) => setTimeout(() => exportItem(it), i * 300));
+};
+
+/* ---------- 그리기 ---------- */
+const pc = document.createElement('canvas'); pc.width = pc.height = 16;
+{ const p = pc.getContext('2d'); p.fillStyle = '#bbb'; p.fillRect(0, 0, 16, 16); p.fillStyle = '#888'; p.fillRect(0, 0, 8, 8); p.fillRect(8, 8, 8, 8); }
+const checker = ctx.createPattern(pc, 'repeat');
+function fillBg(x, y, w, h, color = $('#bg').value) {
+  if (color === 'checker') { checker.setTransform(new DOMMatrix().scale(1 / zoom)); ctx.fillStyle = checker; }
+  else ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+}
+// 원래 크기 영역으로 잘라서 그림 → 저장 결과와 똑같이 보임
+function drawImg(it, ox = 0, alpha = 1, op = 'source-over') {
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, 0, it.w, it.h); ctx.clip();
+  ctx.globalAlpha = alpha; ctx.globalCompositeOperation = op;
+  ctx.drawImage(it.img, ox + it.dx, it.dy); ctx.restore();
+}
+function draw() {
+  const d = devicePixelRatio;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  const A = items[cur]; showStatus(); if (!A?.img) return;
+  ctx.setTransform(d * zoom, 0, 0, d * zoom, d * panX, d * panY);
+  ctx.imageSmoothingEnabled = $('#smooth').checked;
+  const B = items[bIdx]?.img ? items[bIdx] : null;
+  if (mode === 'compare' && B) {
+    const m = $('#cmpMode').value, t = $('#cmpVal').value / 100;
+    const W = Math.max(A.w, B.w), H = Math.max(A.h, B.h);
+    if (m === 'side') { fillBg(0, 0, A.w, A.h); drawImg(A); fillBg(A.w + GAP, 0, B.w, B.h); drawImg(B, A.w + GAP); }
+    else if (m === 'diff') { fillBg(0, 0, W, H, '#000'); drawImg(A); drawImg(B, 0, 1, 'difference'); }
+    else if (m === 'overlay') { fillBg(0, 0, W, H); drawImg(A); drawImg(B, 0, t); }
+    else { // slider: 왼쪽 A, 오른쪽 B
+      fillBg(0, 0, A.w, A.h); drawImg(A);
+      ctx.save(); ctx.beginPath(); ctx.rect(W * t, 0, W, H); ctx.clip();
+      ctx.clearRect(W * t, 0, W, H); fillBg(0, 0, B.w, B.h); drawImg(B); ctx.restore();
+      ctx.fillStyle = '#e0a030'; ctx.fillRect(W * t - 1 / zoom, 0, 2 / zoom, H);
+    }
+  } else if (mode === 'anim') {
+    const F = frames(), n = F.length, i = Math.max(0, F.indexOf(A));
+    const k = Math.min(+$('#onion').value || 0, n - 1), op = $('#onionOp').value / 100;
+    fillBg(0, 0, A.w, A.h);
+    for (let j = k; j >= 1; j--) drawImg(F[(i - j + n) % n], 0, op * (1 - (j - 1) / k)); // 먼 프레임일수록 흐리게
+    drawImg(A);
+  } else { fillBg(0, 0, A.w, A.h); drawImg(A); }
+  drawGrid(A.w, A.h);
+}
+function drawGrid(w, h) {
+  if (zoom < 8 || !$('#grid').checked) return;
+  const x0 = Math.max(0, Math.floor(-panX / zoom)), x1 = Math.min(w, Math.ceil((stage.clientWidth - panX) / zoom));
+  const y0 = Math.max(0, Math.floor(-panY / zoom)), y1 = Math.min(h, Math.ceil((stage.clientHeight - panY) / zoom));
+  ctx.beginPath();
+  for (let x = x0; x <= x1; x++) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
+  for (let y = y0; y <= y1; y++) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+  ctx.lineWidth = 1 / zoom; ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.stroke();
+}
+
+/* ---------- 상태 표시 ---------- */
+function showStatus() {
+  const A = items[cur];
+  $('#st').innerHTML = !A?.img ? '이미지 없음' :
+    `<b></b> · ${A.w}×${A.h} · ${alphaText(A)} · ${Math.round(zoom * 100)}% · 이동 (${A.dx}, ${A.dy})` +
+    (mode === 'compare' && items[bIdx] ? ' · B: <i></i>' : '');
+  if (A?.img) { $('#st b').textContent = A.name; if ($('#st i')) $('#st i').textContent = items[bIdx].name; }
+  showPixel();
+}
+const pick = document.createElement('canvas'), pctx = pick.getContext('2d', { willReadFrequently: true }); let pickFor = null;
+function showPixel() {
+  const A = items[cur];
+  if (!mouse || !A?.img) return $('#pix').textContent = '';
+  const x = Math.floor((mouse[0] - panX) / zoom), y = Math.floor((mouse[1] - panY) / zoom);
+  if (x < 0 || y < 0 || x >= A.w || y >= A.h) return $('#pix').textContent = `(${x}, ${y})`;
+  if (pickFor !== A) { pick.width = A.w; pick.height = A.h; pctx.drawImage(A.img, 0, 0); pickFor = A; }
+  const sx = x - A.dx, sy = y - A.dy;
+  const p = sx >= 0 && sy >= 0 && sx < A.w && sy < A.h ? pctx.getImageData(sx, sy, 1, 1).data : [0, 0, 0, 0];
+  $('#pix').textContent = `(${x}, ${y}) RGBA ${p[0]},${p[1]},${p[2]},${p[3]}`;
+}
+</script>
+</body>
+</html>
