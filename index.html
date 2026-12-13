@@ -62,8 +62,13 @@ summary.on{background:#2f6fd0;color:#fff}
 .drop hr{border:0;border-top:1px solid #444;margin:4px 0;width:100%}
 .drop .row{display:flex;gap:6px;align-items:center;padding:4px 8px;white-space:nowrap}
 .drop .note{color:#888;font-size:11px}
+.drop.r{left:auto;right:0}
 .drop.ctx{position:fixed;z-index:20;min-width:220px}
 #ctxTitle{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.tbx{display:flex;flex-direction:column;gap:2px;justify-content:center}
+input[type=color]{width:44px;height:22px;padding:0 2px}
+#stage:not([data-tool=pan]){cursor:crosshair}
+.tag{background:#5a3d80;color:#eee;border-radius:3px;padding:0 4px}
 </style>
 </head>
 <body>
@@ -84,7 +89,9 @@ summary.on{background:#2f6fd0;color:#fff}
       <button id="save">선택한 이미지 PNG 저장 <kbd>Ctrl+S</kbd></button>
       <button id="saveAll">이동한 것 모두 PNG 저장</button>
       <button id="sheet" title="애니 프레임(체크한 것, 없으면 전체)을 한 장으로 + 위치 정보 JSON">스프라이트 시트 내보내기 (PNG+JSON)</button>
-      <button id="sheetOpen" title="PNG+JSON을 함께 고르면 JSON대로, PNG만 고르면 칸 크기를 입력해서 잘라 프레임으로">스프라이트 시트 불러오기…</button>
+      <button id="gif" title="애니 프레임(태그·체크 반영)을 움직이는 GIF로">GIF 내보내기</button>
+      <button id="batchSave" title="이름 규칙(walk_01…)으로 여러 장을 폴더에 한 번에 저장">일괄 저장 (이름 규칙)…</button>
+      <button id="sheetOpen"title="PNG+JSON을 함께 고르면 JSON대로, PNG만 고르면 칸 크기를 입력해서 잘라 프레임으로">스프라이트 시트 불러오기…</button>
       <hr>
       <button id="clear">목록 비우기</button>
     </div></details>
@@ -128,6 +135,8 @@ summary.on{background:#2f6fd0;color:#fff}
     FPS <input type="number" id="fps" value="8" min="1" max="60">
     잔상 <input type="number" id="onion" value="1" min="0" max="10">
     <input type="range" id="onionOp" min="0" max="100" value="40" title="잔상 투명도">
+    <label title="끝까지 가면 거꾸로 재생 (GIF·시트에도 반영)"><input type="checkbox" id="pingpong"> 왕복</label>
+    태그 <select id="tagSel" title="이 태그가 붙은 프레임만 재생·내보내기"><option value="">전체</option></select>
   </div>
   </div>
   <!-- 도구 모음: 아이콘 + 이름 -->
@@ -135,6 +144,13 @@ summary.on{background:#2f6fd0;color:#fff}
     <button class="tb" id="tList" title="왼쪽 목록 보이기/숨기기"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/></svg>목록보기</button>
     <button class="tb" id="tFull" title="이미지 화면만 전체화면 (Esc: 나가기)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>전체화면</button>
     <button class="tb" id="tPlay" title="애니(겹치기) 모드로 바꾸고 프레임 재생 / 다시 누르면 정지"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M10 9l5 3-5 3z" class="fill"/></svg>연속보기</button>
+    <span class="sep"></span>
+    <button class="tb on" data-tool="pan" title="화면 이동 (V) · 다른 도구에서도 가운데/오른쪽 버튼으로 끌면 이동"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>이동</button>
+    <button class="tb" data-tool="pencil" title="연필: 지금 보는 이미지에 픽셀 그리기 (B)"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg>연필</button>
+    <button class="tb" data-tool="eraser" title="지우개: 투명하게 지우기 (E)"><svg viewBox="0 0 24 24"><path d="M9 20h11M5 15l9-9 5 5-7 7H8z"/></svg>지우개</button>
+    <button class="tb" data-tool="picker" title="스포이트: 클릭한 색을 연필 색으로 (I)"><svg viewBox="0 0 24 24"><path d="M14 4l6 6M17 7l-9 9-4 1 1-4 9-9"/></svg>스포이트</button>
+    <button class="tb" data-tool="crop" title="영역 자르기: 끌어서 영역 지정 → Enter (선택한 이미지 모두 같은 영역) (C)"><svg viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16"/></svg>자르기</button>
+    <div class="tbx"><input type="color" id="pen" value="#000000" title="연필 색"><input type="number" id="penSize" value="1" min="1" max="32" title="연필·지우개 굵기(px)"></div>
     <span class="sep"></span>
     <details class="menu tool"><summary id="bgMenu" title="배경 투명화"><svg viewBox="0 0 24 24"><path d="M4 20 15 9M17 3v4M21 7h-4M19 5l-2 2M12 4l1 2M20 12l-2-1"/></svg>배경 제거 ▾</summary><div class="drop">
       <button id="bgAuto" title="테두리 색(단색·그려진 체크무늬)을 찾아 바깥 배경을 투명하게 (선택한 이미지 모두)">자동 제거 (테두리 기준)</button>
@@ -154,7 +170,22 @@ summary.on{background:#2f6fd0;color:#fff}
     <button class="tb" id="zIn" title="확대 (+)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-5-5M7.5 10.5h6M10.5 7.5v6"/></svg>확대</button>
     <button class="tb" id="z1" title="실제 크기 1:1 (1)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M8 9.5v5M16 9.5v5M12 10.5v.01M12 13.5v.01"/></svg>원본크기</button>
     <button class="tb" id="zFit" title="화면에 맞춤 (0)"><svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>화면맞춤</button>
-    <details class="menu tool"><summary title="더 많은 도구"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" class="fill"/><circle cx="12" cy="12" r="1.3" class="fill"/><circle cx="19" cy="12" r="1.3" class="fill"/></svg>더보기 ▾</summary><div class="drop">
+    <details class="menu tool"><summary title="캔버스·자르기"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/><path d="M2 6h3M19 6h3M2 18h3M19 18h3M6 2v3M6 19v3M18 2v3M18 19v3"/></svg>캔버스 ▾</summary><div class="drop r">
+      <button id="trim" title="선택한 이미지들의 빈 여백을 같은 범위로 잘라냄 (프레임끼리 위치 유지)">여백 자동 자르기</button>
+      <button id="canvasSize" title="선택한 이미지를 같은 크기로 (그림은 아래 가운데 기준)">캔버스 크기 통일…</button>
+      <button id="cropTool">영역 자르기 도구 <kbd>C</kbd></button>
+    </div></details>
+    <details class="menu tool" id="adjMenu"><summary title="밝기·색조 보정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>색 보정 ▾</summary><div class="drop r">
+      <div class="row">밝기 <input type="range" id="aBri" min="50" max="150" value="100"><span></span></div>
+      <div class="row">대비 <input type="range" id="aCon" min="50" max="150" value="100"><span></span></div>
+      <div class="row">채도 <input type="range" id="aSat" min="0" max="200" value="100"><span></span></div>
+      <div class="row">색조 <input type="range" id="aHue" min="-180" max="180" value="0"><span></span></div>
+      <div class="row"><button id="adjApply">적용</button><button id="adjReset">초기화</button></div>
+      <div class="row note">선택한 이미지에 미리보기로 보여요 (메뉴를 닫으면 취소)</div>
+      <hr>
+      <button id="colorMatch" title="선택한 이미지들의 평균 색·밝기를 지금 보는 이미지에 맞춤 (프레임마다 색이 다를 때)">색 맞추기: 지금 보는 이미지 기준</button>
+    </div></details>
+    <details class="menu tool"><summary title="더 많은 도구"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" class="fill"/><circle cx="12" cy="12" r="1.3" class="fill"/><circle cx="19" cy="12" r="1.3" class="fill"/></svg>더보기 ▾</summary><div class="drop r">
       <button id="tFlipH" title="걷기 방향 바꿀 때 (선택한 이미지 모두)">좌우 반전</button>
       <button id="tFlipV">상하 반전</button>
       <hr>
@@ -167,15 +198,17 @@ summary.on{background:#2f6fd0;color:#fff}
   </div>
 </header>
 <div id="list"></div>
-<div id="stage"><canvas id="cv"></canvas><div id="drop">여기에 놓으세요 (이미지 / 폴더)</div></div>
+<div id="stage" data-tool="pan"><canvas id="cv"></canvas><div id="drop">여기에 놓으세요 (이미지 / 폴더)</div></div>
 <footer><span id="st"></span><span id="pix"></span>
-  <span class="hint">휠: 확대/축소 · 드래그: 화면 이동 · 방향키: 1px 이동(Shift 10px) · , / . : 이전/다음 · Space: 애니 재생/정지 · 끌기 / Alt+↑↓: 순서 · Ctrl/Shift+클릭: 여러 장 · 우클릭: 메뉴 · 체크: 애니 프레임 · 작업은 자동 저장됨</span>
+  <span class="hint">휠: 확대/축소 · 드래그: 화면 이동 · 방향키: 1px 이동(Shift 10px) · , / . : 이전/다음 · Space: 애니 재생/정지 · V/B/E/I/C: 이동·연필·지우개·스포이트·자르기 · 끌기 / Alt+↑↓: 순서 · Ctrl/Shift+클릭: 여러 장 · 우클릭: 메뉴 · 체크: 애니 프레임 · 작업은 자동 저장됨</span>
 </footer>
 <!-- 목록 우클릭 메뉴 -->
 <div id="ctx" class="drop ctx" hidden>
   <div class="row note" id="ctxTitle"></div>
   <button data-act="setB">이 이미지를 비교 대상(B)으로</button>
   <button data-act="frame">애니 프레임에 넣기/빼기</button>
+  <button data-act="tag">태그 지정…</button>
+  <button data-act="dur">프레임 시간…</button>
   <hr>
   <button data-for="dup">복제 <kbd>Ctrl+D</kbd></button>
   <button data-for="remove">목록에서 빼기 <kbd>Delete</kbd></button>
@@ -189,6 +222,9 @@ summary.on{background:#2f6fd0;color:#fff}
   <button data-for="tFlipV">상하 반전</button>
   <hr>
   <button data-for="alignFoot" title="2장 이상 선택했을 때">위치 맞추기: 발밑 기준</button>
+  <button data-for="colorMatch" title="2장 이상 선택했을 때">색 맞추기</button>
+  <button data-for="trim">여백 자동 자르기</button>
+  <button data-for="canvasSize">캔버스 크기 통일…</button>
   <button data-for="resizeSmooth">크기 조절…</button>
   <button data-for="resetOff">이동 초기화 <kbd>R</kbd></button>
   <hr>
@@ -277,7 +313,7 @@ async function addItems(recs, undoable = true) {
   if (undoable) pushUndo();
   const added = recs.map(r => {
     const it = { id: r.id || newId(), name: r.name, blob: r.blob, url: URL.createObjectURL(r.blob),
-      dx: r.dx || 0, dy: r.dy || 0, frame: !!r.frame, key: r.key || newId() };
+      dx: r.dx || 0, dy: r.dy || 0, frame: !!r.frame, key: r.key || newId(), dur: r.dur | 0, tag: r.tag || '' };
     items.push(it); addRow(it); return it;
   });
   for (const it of added) {
@@ -298,6 +334,7 @@ function alphaRatio(img) {
   for (let i = 3; i < d.length; i += 4) if (d[i] < 255) n++;
   return n / (c.width * c.height);
 }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const alphaText = it => it.alpha ? `<span class="alpha">투명 ${(it.alpha * 100).toFixed(1)}%</span>` : '<span class="opaque">불투명(배경 있음)</span>';
 
 /* ---------- 목록 ---------- */
@@ -363,7 +400,8 @@ function moveSelBy(dir) {
 function updateRow(it) {
   if (!it.w && !it.err) return; // 아직 로딩 중
   it.el.querySelector('.info').innerHTML = it.err ? '읽기 실패' :
-    `${it.w}×${it.h} · ${alphaText(it)}` + (it.dx || it.dy ? ` · <span class="moved">이동 ${it.dx},${it.dy}</span>` : '');
+    `${it.w}×${it.h} · ${alphaText(it)}` + (it.dx || it.dy ? ` · <span class="moved">이동 ${it.dx},${it.dy}</span>` : '') +
+    (it.dur ? ` · ${it.dur}ms` : '') + (it.tag ? ` <span class="tag">${esc(it.tag)}</span>` : '');
 }
 function select(i) {
   const first = cur === -1; cur = i;
@@ -372,10 +410,19 @@ function select(i) {
   first ? fit() : refresh();
 }
 function refresh() {
+  updTags();
   items.forEach((it, i) => { it.el.classList.toggle('cur', i === cur); it.el.classList.toggle('b', i === bIdx); it.el.classList.toggle('sel', !!it.sel); });
   draw();
 }
-const frames = () => { const f = items.filter(i => i.frame && i.img); return f.length ? f : items.filter(i => i.img); };
+// 애니 프레임: 고른 태그 안에서 체크한 것 (체크가 없으면 태그 전체)
+const frames = () => { const t = $('#tagSel').value, pool = items.filter(i => i.img && (!t || i.tag === t)); const f = pool.filter(i => i.frame); return f.length ? f : pool; };
+let tagKey = '';
+function updTags() { // 태그 목록이 바뀐 경우만 다시 만듦 (재생 중 드롭다운이 닫히지 않게)
+  const tags = [...new Set(items.map(i => i.tag).filter(Boolean))], k = tags.join('\n'); if (k === tagKey) return; tagKey = k;
+  const sel = $('#tagSel'), v = sel.value;
+  sel.innerHTML = '<option value="">전체</option>' + tags.map(t => `<option>${esc(t)}</option>`).join('');
+  sel.value = tags.includes(v) ? v : '';
+}
 function step(s) {
   const l = mode === 'anim' ? frames() : items.filter(i => i.img); if (!l.length) return;
   const i = l.indexOf(items[cur]);
@@ -393,13 +440,24 @@ function setMode(m) {
 }
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 ['cmpMode', 'cmpVal', 'onion', 'onionOp', 'bg', 'grid', 'smooth'].forEach(id => $('#' + id).oninput = draw);
+const frameMs = it => it?.dur || 1000 / Math.max(1, +$('#fps').value || 8);
+let dir = 1;
+function tick() {
+  timer = setTimeout(() => {
+    const l = frames(), i = l.indexOf(items[cur]);
+    if (mode === 'anim' && $('#pingpong').checked && l.length > 1) { if (i + dir < 0 || i + dir >= l.length) dir = -dir; step(dir); }
+    else step(1);
+    tick();
+  }, frameMs(items[cur]));
+}
 function play() {
-  if (timer) { clearInterval(timer); timer = null; }
-  else timer = setInterval(() => step(1), 1000 / Math.max(1, +$('#fps').value || 8));
+  if (timer) { clearTimeout(timer); timer = null; }
+  else { dir = 1; tick(); }
   $('#play').textContent = timer ? '■ 정지' : '▶ 재생';
   $('#tPlay').classList.toggle('on', !!timer);
 }
 $('#play').onclick = play;
+$('#tagSel').onchange = () => { const F = frames(); if (F.length && !F.includes(items[cur])) select(items.indexOf(F[0])); else draw(); };
 $('#fps').onchange = () => { if (timer) { play(); play(); } };
 document.addEventListener('click', e => { if (e.target.tagName === 'BUTTON') e.target.blur(); }); // Space가 버튼을 다시 누르지 않게
 /* 메뉴: 바깥 클릭·항목 클릭 시 닫힘, 하나 열려 있으면 마우스만 올려도 옆 메뉴로 전환 */
@@ -430,8 +488,51 @@ $('#zFit').onclick = fit; $('#z1').onclick = () => zoomBy(1 / zoom);
 stage.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.offsetX, e.offsetY); }, { passive: false });
 let drag = null;
 let downAt = null;
-stage.onpointerdown = e => { drag = { x: e.clientX - panX, y: e.clientY - panY }; downAt = [e.clientX, e.clientY]; stage.setPointerCapture(e.pointerId); stage.classList.add('panning'); };
-stage.onpointerup = e => {
+/* ---------- 도구: 이동 · 연필 · 지우개 · 스포이트 · 영역 자르기 ---------- */
+let tool = 'pan', paint = null, cropR = null;
+function setTool(t) {
+  tool = t; stage.dataset.tool = t; if (t !== 'crop') cropR = null; if (t !== 'pan') setPicking(false);
+  document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t)); draw();
+}
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+// 화면 좌표 → 보이는 이미지 좌표 (이동값 포함 전)
+const imgXY = e => { const r = stage.getBoundingClientRect(); return [Math.floor((e.clientX - r.left - panX) / zoom), Math.floor((e.clientY - r.top - panY) / zoom)]; };
+// 연필/지우개: a→b 직선으로 칠함 (원본 좌표 = 보이는 좌표 - 이동값)
+function dab(a, b) {
+  const { it, x } = paint, s = Math.max(1, +$('#penSize').value || 1), o = s >> 1;
+  x.fillStyle = $('#pen').value;
+  let [x0, y0] = a; const [x1, y1] = b, ax = Math.abs(x1 - x0), ay = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  for (let err = ax + ay; ;) {
+    const X = x0 - it.dx - o, Y = y0 - it.dy - o;
+    tool === 'eraser' ? x.clearRect(X, Y, s, s) : x.fillRect(X, Y, s, s);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err; if (e2 >= ay) { err += ay; x0 += sx; } if (e2 <= ax) { err += ax; y0 += sy; }
+  }
+  draw();
+}
+const normRect = r => { const A = items[cur], x = Math.max(0, Math.min(r.x0, r.x1)), y = Math.max(0, Math.min(r.y0, r.y1));
+  return { x, y, w: Math.min(A.w, Math.max(r.x0, r.x1) + 1) - x, h: Math.min(A.h, Math.max(r.y0, r.y1) + 1) - y }; };
+stage.oncontextmenu = e => e.preventDefault(); // 오른쪽 버튼 끌기 = 화면 이동
+stage.onpointerdown = e => {
+  stage.setPointerCapture(e.pointerId); downAt = [e.clientX, e.clientY];
+  const A = items[cur];
+  if (tool !== 'pan' && e.button === 0 && A?.img && !busy) {
+    const p = imgXY(e);
+    if (tool === 'crop') { cropR = { x0: p[0], y0: p[1], x1: p[0], y1: p[1], dragging: true }; return draw(); }
+    if (tool === 'picker') { const c = pixelAt(A, p[0], p[1]); if (c[3]) { $('#pen').value = '#' + [0, 1, 2].map(k => c[k].toString(16).padStart(2, '0')).join(''); setTool('pencil'); } return; }
+    pushUndo();
+    const [c, x] = newCanvas(A.w, A.h); x.drawImage(A.img, 0, 0);
+    paint = { it: A, c, x, last: p }; return dab(p, p);
+  }
+  drag = { x: e.clientX - panX, y: e.clientY - panY }; stage.classList.add('panning');
+};
+stage.onpointerup = async e => {
+  if (cropR?.dragging) { cropR.dragging = false; const r = normRect(cropR); if (r.w < 1 || r.h < 1) cropR = null; draw(); }
+  if (paint && !paint.done) { // 획 하나 끝 → 픽셀 반영 (되돌리기 한 번)
+    const pt = paint; pt.done = true; busy = true;
+    try { await setPixels(pt.it, await new Promise(r => pt.c.toBlob(r, 'image/png'))); }
+    finally { busy = false; if (paint === pt) paint = null; draw(); saveSoon(); }
+  }
   drag = null; stage.classList.remove('panning');
   // 색 클릭 제거: 끌지 않고 클릭만 했을 때
   if (picking && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 4) {
@@ -441,6 +542,8 @@ stage.onpointerup = e => {
 };
 stage.onpointermove = e => {
   if (drag) { panX = e.clientX - drag.x; panY = e.clientY - drag.y; draw(); }
+  else if (paint && !paint.done) { const p = imgXY(e); dab(paint.last, p); paint.last = p; }
+  else if (cropR?.dragging) { [cropR.x1, cropR.y1] = imgXY(e); draw(); }
   mouse = [e.offsetX, e.offsetY]; showPixel();
 };
 stage.onpointerleave = () => { mouse = null; showPixel(); };
@@ -467,6 +570,10 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape' && !ctxEl.hidden) return hideCtx();
   if (e.key === 'Escape' && picking) return setPicking(false);
+  if (e.key === 'Escape' && cropR) { cropR = null; return draw(); }
+  if (e.key === 'Enter' && cropR && !cropR.dragging) { const r = normRect(cropR); cropR = null; return cropSel(r); }
+  const tk = { v: 'pan', b: 'pencil', e: 'eraser', i: 'picker', c: 'crop' }[e.key.toLowerCase()];
+  if (tk) return setTool(tk);
   const k = { ',': () => step(-1), '.': () => step(1), ' ': () => $('#tPlay').click(), '0': fit, '1': () => zoomBy(1 / zoom),
     '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(0.8), Delete: removeSelected, r: resetOff, R: resetOff }[e.key];
   if (k) { e.preventDefault(); k(); }
@@ -480,9 +587,7 @@ function resetOff() {
 const saveSelected = () => selected().filter(it => it.img).forEach((it, i) => setTimeout(() => exportItem(it), i * 300));
 $('#resetOff').onclick = resetOff;
 function exportItem(it) {
-  const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
-  c.getContext('2d').drawImage(it.img, it.dx, it.dy); // 밖으로 나간 픽셀은 잘림, 빈 곳은 투명
-  c.toBlob(b => download(b, it.name.split('/').pop().replace(/\.\w+$/, '') + '.png'), 'image/png');
+  visibleBlob(it).then(b => download(b, baseName(it) + '.png')); // 밖으로 나간 픽셀은 잘림, 빈 곳은 투명
 }
 function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
@@ -491,7 +596,7 @@ function download(blob, name) {
 
 /* ---------- 되돌리기 / 다시 실행 ---------- */
 const undoStack = [], redoStack = []; let lastNudge = 0;
-const PIXEL_FIELDS = ['dx', 'dy', 'frame', 'blob', 'url', 'img', 'key', 'alpha', 'w', 'h'];
+const PIXEL_FIELDS = ['dx', 'dy', 'frame', 'blob', 'url', 'img', 'key', 'alpha', 'w', 'h', 'dur', 'tag'];
 const snap = () => ({ list: items.slice(), st: items.map(it => Object.fromEntries(PIXEL_FIELDS.map(f => [f, it[f]]))), cur: items[cur], b: items[bIdx] });
 // 바뀌기 직전에 호출. coalesce: 연속 방향키 이동은 한 번으로 묶음
 function pushUndo(coalesce) {
@@ -524,7 +629,7 @@ $('#undo').onclick = undo; $('#redo').onclick = redo;
 
 /* ---------- 배경 투명화 ---------- */
 let picking = false, lastBg = null; // lastBg: 허용 범위를 바꾸면 다시 적용할 마지막 제거 작업
-function setPicking(on) { picking = on; $('#bgMenu').classList.toggle('on', on); stage.classList.toggle('picking', on); } // 켜져 있으면 메뉴 제목이 파랗게
+function setPicking(on) { picking = on; if (on && tool !== 'pan') setTool('pan'); $('#bgMenu').classList.toggle('on', on); stage.classList.toggle('picking', on); } // 켜져 있으면 메뉴 제목이 파랗게
 $('#bgPick').onclick = () => setPicking(!picking);
 $('#bgAuto').onclick = () => applyBg({ auto: true });
 $('#tol').oninput = () => { $('#tolV').textContent = $('#tol').value; };
@@ -672,10 +777,11 @@ const erodeSel = () => editSel(it => {
   x.putImageData(im, 0, 0); return c;
 });
 // 불투명 픽셀이 있는 범위 (원본 좌표)
-function bbox(it) {
-  const [c, x] = newCanvas(it.w, it.h); x.drawImage(it.img, 0, 0);
-  const d = x.getImageData(0, 0, it.w, it.h).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
-  for (let p = 0; p < it.w * it.h; p++) if (d[p * 4 + 3] > 32) { const X = p % it.w, Y = (p / it.w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
+function bbox(it) { const [c, x] = newCanvas(it.w, it.h); x.drawImage(it.img, 0, 0); return bboxData(x.getImageData(0, 0, it.w, it.h).data, it.w, it.h, 32); }
+// 알파가 th보다 큰 픽셀의 범위
+function bboxData(d, w, h, th) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let p = 0; p < w * h; p++) if (d[p * 4 + 3] > th) { const X = p % w, Y = (p / w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
   return x1 < 0 ? null : { x0, y0, x1, y1 };
 }
 // 선택한 이미지들의 캐릭터 위치를 기준 이미지(현재 보고 있는 것)에 맞춤. mode: foot(발밑 가운데) | center
@@ -701,6 +807,179 @@ function duplicateSel() {
   }
   list.append(...items.map(i => i.el)); refresh();
 }
+/* ---------- 캔버스: 영역 자르기 · 여백 자르기 · 크기 통일 (이동값은 그림에 합쳐지고 0이 됨) ---------- */
+// 보이는 모습(이동값 포함, 원래 크기로 잘림)을 (ox,oy)에 그림
+const drawVisible = (x, it, ox, oy) => { x.save(); x.beginPath(); x.rect(ox, oy, it.w, it.h); x.clip(); x.drawImage(it.img, ox + it.dx, oy + it.dy); x.restore(); };
+const visibleBlob = it => { const [c, x] = newCanvas(it.w, it.h); drawVisible(x, it, 0, 0); return new Promise(r => c.toBlob(r, 'image/png')); };
+// r: 보이는 좌표의 사각형. 선택한 이미지 모두 같은 영역으로 → 프레임끼리 위치가 유지됨
+const cropSel = r => editSel(it => { const [c, x] = newCanvas(r.w, r.h); drawVisible(x, it, -r.x, -r.y); it.dx = it.dy = 0; return c; });
+function trimSel() {
+  const s = selected().filter(it => it.img); if (!s.length) return;
+  let u = null;
+  for (const it of s) {
+    const [c, x] = newCanvas(it.w, it.h); drawVisible(x, it, 0, 0);
+    const b = bboxData(x.getImageData(0, 0, it.w, it.h).data, it.w, it.h, 0); if (!b) continue;
+    u = u ? { x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) } : b;
+  }
+  if (!u) return alert('잘라낼 그림이 없어요. (모두 투명)');
+  return cropSel({ x: u.x0, y: u.y0, w: u.x1 - u.x0 + 1, h: u.y1 - u.y0 + 1 });
+}
+function canvasSizeSel() {
+  const s = selected().filter(it => it.img); if (!s.length) return;
+  const v = prompt('캔버스 크기 (가로x세로)\n그림은 아래 가운데에 맞춰 놓여요. 기본값 = 선택한 것 중 가장 큰 크기', `${Math.max(...s.map(i => i.w))}x${Math.max(...s.map(i => i.h))}`); if (!v) return;
+  const m = v.match(/^\s*(\d+)\s*[x×*]\s*(\d+)\s*$/i), W = m && +m[1], H = m && +m[2];
+  if (!W || !H || W > 8192 || H > 8192) return alert('형식이 맞지 않아요. 예: 128x128');
+  return editSel(it => { const [c, x] = newCanvas(W, H); drawVisible(x, it, (W - it.w) >> 1, H - it.h); it.dx = it.dy = 0; return c; });
+}
+$('#trim').onclick = () => trimSel(); $('#canvasSize').onclick = () => canvasSizeSel(); $('#cropTool').onclick = () => setTool('crop');
+
+/* ---------- 색 보정 (미리보기 → 적용) · 색 맞추기 ---------- */
+const adjIds = ['aBri', 'aCon', 'aSat', 'aHue'];
+function adjFilter() {
+  const [b, c, s, h] = adjIds.map(id => +$('#' + id).value);
+  return b === 100 && c === 100 && s === 100 && h === 0 ? '' : `brightness(${b}%) contrast(${c}%) saturate(${s}%) hue-rotate(${h}deg)`;
+}
+const showAdj = () => adjIds.forEach(id => $('#' + id).nextElementSibling.textContent = $('#' + id).value);
+const resetAdj = () => { adjIds.forEach(id => $('#' + id).value = id === 'aHue' ? 0 : 100); showAdj(); draw(); };
+adjIds.forEach(id => $('#' + id).oninput = () => { showAdj(); draw(); });
+$('#adjReset').onclick = resetAdj;
+$('#adjApply').onclick = () => {
+  const f = adjFilter(); if (!f) return;
+  editSel(it => { const [c, x] = newCanvas(it.w, it.h); x.filter = f; x.drawImage(it.img, 0, 0); return c; }).then(resetAdj);
+};
+$('#adjMenu').addEventListener('toggle', e => { if (!e.target.open && adjFilter() && !busy) resetAdj(); }); // 적용 안 하고 닫으면 취소
+// 불투명 픽셀의 채널별 평균·표준편차
+function colorStats(it) {
+  const [c, x] = newCanvas(it.w, it.h); x.drawImage(it.img, 0, 0);
+  const d = x.getImageData(0, 0, it.w, it.h).data, sum = [0, 0, 0], sq = [0, 0, 0]; let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { n++; for (let k = 0; k < 3; k++) { sum[k] += d[i + k]; sq[k] += d[i + k] * d[i + k]; } }
+  if (!n) return null;
+  const m = sum.map(v => v / n); return { m, sd: sq.map((v, k) => Math.sqrt(Math.max(1, v / n - m[k] * m[k]))) };
+}
+function colorMatchSel() {
+  const s = selected().filter(it => it.img); if (s.length < 2) return alert('맞출 이미지를 2장 이상 선택하세요. (Ctrl/Shift+클릭)');
+  const ref = s.includes(items[cur]) ? items[cur] : s[0], R = colorStats(ref); if (!R) return;
+  return editSel(it => {
+    const S = it !== ref && colorStats(it); if (!S) return null;
+    const g = S.sd.map((v, k) => Math.min(1.25, Math.max(0.8, R.sd[k] / v))); // 대비는 조금만 (동작이 달라 생기는 차이까지 없애지 않게)
+    const [c, x] = newCanvas(it.w, it.h); x.drawImage(it.img, 0, 0);
+    const im = x.getImageData(0, 0, it.w, it.h), d = im.data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3]) for (let k = 0; k < 3; k++) d[i + k] = (d[i + k] - S.m[k]) * g[k] + R.m[k];
+    x.putImageData(im, 0, 0); return c;
+  });
+}
+$('#colorMatch').onclick = () => colorMatchSel();
+
+/* ---------- GIF 내보내기 ---------- */
+// 색 줄이기 (median cut). bins: [{c:[r,g,b], n}] → 최대 255색
+function quantize(bins) {
+  const boxes = [bins];
+  while (boxes.length < 255) {
+    let bi = -1, best = 0, ch = 0;
+    boxes.forEach((b, i) => {
+      if (b.length < 2) return;
+      for (let k = 0; k < 3; k++) { let lo = 255, hi = 0; for (const e of b) { if (e.c[k] < lo) lo = e.c[k]; if (e.c[k] > hi) hi = e.c[k]; } if (hi - lo > best) { best = hi - lo; bi = i; ch = k; } }
+    });
+    if (bi < 0) break;
+    const b = boxes[bi].sort((p, q) => p.c[ch] - q.c[ch]), half = b.reduce((t, e) => t + e.n, 0) / 2;
+    let cut = 1, acc = b[0].n; while (cut < b.length - 1 && acc < half) acc += b[cut++].n;
+    boxes.splice(bi, 1, b.slice(0, cut), b.slice(cut));
+  }
+  return boxes.map(b => { let n = 0; const t = [0, 0, 0]; for (const e of b) { n += e.n; for (let k = 0; k < 3; k++) t[k] += e.c[k] * e.n; } return t.map(v => Math.round(v / n)); });
+}
+// GIF LZW 압축 (최소 코드 8비트)
+function lzw(px) {
+  const out = [], clear = 256, eoi = 257; let size = 9, next = 258, dict = new Map(), acc = 0, bits = 0;
+  const emit = c => { acc |= c << bits; bits += size; while (bits >= 8) { out.push(acc & 255); acc >>= 8; bits -= 8; } };
+  emit(clear);
+  let w = px[0];
+  for (let i = 1; i < px.length; i++) {
+    const k = px[i], key = w * 256 + k, v = dict.get(key);
+    if (v !== undefined) { w = v; continue; }
+    emit(w);
+    if (next === 4096) { emit(clear); dict = new Map(); size = 9; next = 258; }
+    else { if (next >= 1 << size) size++; dict.set(key, next++); }
+    w = k;
+  }
+  emit(w); emit(eoi); if (bits) out.push(acc & 255);
+  return out;
+}
+// datas: 프레임별 RGBA (W×H), delays: ms. alpha<128은 투명
+function encodeGIF(datas, W, H, delays) {
+  const hist = new Map();
+  for (const d of datas) for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 128) {
+    const key = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3, b = hist.get(key);
+    if (b) { b.t[0] += d[i]; b.t[1] += d[i + 1]; b.t[2] += d[i + 2]; b.n++; } else hist.set(key, { t: [d[i], d[i + 1], d[i + 2]], n: 1 });
+  }
+  const bins = [...hist.entries()].map(([key, b]) => ({ key, c: b.t.map(v => v / b.n), n: b.n }));
+  const pal = bins.length <= 255 ? bins.map(b => b.c.map(Math.round)) : quantize(bins.map(b => ({ c: b.c, n: b.n })));
+  const map = new Int16Array(32768).fill(-1), T = 255; // 255번 = 투명
+  const nearest = (key) => {
+    if (map[key] >= 0) return map[key];
+    const b = hist.get(key), c = b.t.map(v => v / b.n); let bi = 0, bd = Infinity;
+    pal.forEach((p, i) => { const r = p[0] - c[0], g = p[1] - c[1], l = p[2] - c[2], dd = r * r + g * g + l * l; if (dd < bd) { bd = dd; bi = i; } });
+    return map[key] = bi;
+  };
+  const o = [], u16 = v => o.push(v & 255, v >> 8 & 255), str = t => { for (const ch of t) o.push(ch.charCodeAt(0)); };
+  str('GIF89a'); u16(W); u16(H); o.push(0xF7, T, 0);
+  for (let i = 0; i < 256; i++) o.push(...(pal[i] || [0, 0, 0]));
+  o.push(0x21, 0xFF, 11); str('NETSCAPE2.0'); o.push(3, 1, 0, 0, 0); // 무한 반복
+  datas.forEach((d, f) => {
+    o.push(0x21, 0xF9, 4, 0x09); u16(Math.max(2, Math.round(delays[f] / 10))); o.push(T, 0); // 다음 프레임 전에 지움 + 투명색
+    o.push(0x2C); u16(0); u16(0); u16(W); u16(H); o.push(0, 8);
+    const px = new Uint8Array(W * H);
+    for (let p = 0, i = 0; p < px.length; p++, i += 4) px[p] = d[i + 3] < 128 ? T : nearest((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3);
+    const data = lzw(px);
+    for (let i = 0; i < data.length; i += 255) { const part = data.slice(i, i + 255); o.push(part.length, ...part); }
+    o.push(0);
+  });
+  o.push(0x3B);
+  return new Uint8Array(o);
+}
+// 애니 프레임을 같은 크기 칸에 아래 가운데 맞춤으로 (시트와 같은 배치), 왕복이면 되돌아오는 프레임 추가
+function animCells() {
+  const F = frames(); if (!F.length) return null;
+  const W = Math.max(...F.map(f => f.w)), H = Math.max(...F.map(f => f.h));
+  const datas = F.map(f => { const [c, x] = newCanvas(W, H); drawVisible(x, f, (W - f.w) >> 1, H - f.h); return x.getImageData(0, 0, W, H).data; });
+  const idx = F.map((f, i) => i); if ($('#pingpong').checked && F.length > 2) idx.push(...idx.slice(1, -1).reverse());
+  return { W, H, datas: idx.map(i => datas[i]), delays: idx.map(i => frameMs(F[i])) };
+}
+$('#gif').onclick = () => {
+  const a = animCells(); if (!a) return alert('내보낼 이미지가 없습니다.');
+  document.body.style.cursor = 'wait';
+  setTimeout(() => { // 커서가 바뀐 뒤 계산
+    try { download(new Blob([encodeGIF(a.datas, a.W, a.H, a.delays)], { type: 'image/gif' }), ($('#tagSel').value || 'animation') + '.gif'); }
+    finally { document.body.style.cursor = ''; }
+  }, 30);
+};
+
+/* ---------- 일괄 저장: 이름 규칙으로 폴더에 ---------- */
+const baseName = it => it.name.split('/').pop().replace(/\.\w+$/, '');
+async function batchSave() {
+  const s = selected().filter(i => i.img), L = s.length > 1 ? s : frames();
+  if (!L.length) return alert('저장할 이미지가 없습니다.');
+  const v = prompt(`${L.length}장을 저장합니다. (여러 장 선택 → 선택한 것, 아니면 애니 프레임)\n이름 규칙: {n} = 번호(01, 02…)  {name} = 원래 이름  {tag} = 태그`, ($('#tagSel').value || 'frame') + '_{n}');
+  if (!v) return;
+  const pad = Math.max(2, String(L.length).length);
+  const names = L.map((it, i) => v.replace(/\{n\}/g, String(i + 1).padStart(pad, '0')).replace(/\{name\}/g, baseName(it)).replace(/\{tag\}/g, it.tag || 'frame').replace(/[\\/:*?"<>|]/g, '_') + '.png');
+  if (new Set(names).size < names.length) return alert('파일 이름이 겹쳐요. 규칙에 {n}을 넣으세요.');
+  let dir = null;
+  if (window.showDirectoryPicker) {
+    try { dir = await showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (dir) { // 같은 이름 파일이 있으면 덮어쓰기 전에 물어봄
+    const exist = []; for (const n of names) { try { await dir.getFileHandle(n); exist.push(n); } catch {} }
+    if (exist.length && !confirm(`이미 있는 파일 ${exist.length}개를 덮어씁니다.\n${exist.slice(0, 5).join(', ')}${exist.length > 5 ? ' …' : ''}\n계속할까요?`)) return;
+  }
+  for (const [i, it] of L.entries()) {
+    const blob = await visibleBlob(it);
+    if (dir) { const w = await (await dir.getFileHandle(names[i], { create: true })).createWritable(); await w.write(blob); await w.close(); }
+    else { download(blob, names[i]); await new Promise(r => setTimeout(r, 300)); }
+  }
+  if (dir) alert(`${L.length}장을 "${dir.name}" 폴더에 저장했어요.`);
+}
+$('#batchSave').onclick = () => batchSave();
+
 /* ---------- 목록 우클릭 메뉴 ---------- */
 const ctxEl = $('#ctx'); let ctxItem = null, ctxPrev = null;
 function showCtx(e, it) {
@@ -709,7 +988,7 @@ function showCtx(e, it) {
   const n = selected().length;
   $('#ctxTitle').textContent = n > 1 ? `선택한 이미지 ${n}장` : it.name;
   ctxEl.querySelector('[data-act=setB]').disabled = ctxPrev === it || !ctxPrev; // 보던 이미지와 비교
-  ctxEl.querySelector('[data-for=alignFoot]').disabled = n < 2;
+  ctxEl.querySelector('[data-for=alignFoot]').disabled = ctxEl.querySelector('[data-for=colorMatch]').disabled = n < 2;
   ctxEl.hidden = false;
   const r = ctxEl.getBoundingClientRect(); // 화면 밖으로 나가지 않게
   ctxEl.style.left = Math.max(0, Math.min(e.clientX, innerWidth - r.width - 4)) + 'px';
@@ -723,6 +1002,14 @@ ctxEl.onclick = e => {
   if (b.dataset.act === 'setB') { // 우클릭한 이미지 = B, 보던 이미지 = A
     select(items.indexOf(ctxPrev)); bIdx = items.indexOf(ctxItem);
     if (mode !== 'compare') setMode('compare'); else refresh();
+  }
+  if (b.dataset.act === 'tag') {
+    const s = selected(), v = prompt('태그 이름 (예: walk, attack)\n같은 태그끼리 골라서 재생·내보내기할 수 있어요. 비우면 태그 없음', s[0]?.tag || ''); if (v === null) return;
+    pushUndo(); s.forEach(i => { i.tag = v.trim(); updateRow(i); }); refresh();
+  }
+  if (b.dataset.act === 'dur') {
+    const s = selected(), v = prompt('이 프레임을 보여줄 시간 (ms)\n비우거나 0이면 FPS를 따라요.', s[0]?.dur || ''); if (v === null) return;
+    pushUndo(); s.forEach(i => { i.dur = Math.max(0, Math.min(10000, parseInt(v) || 0)); updateRow(i); }); draw();
   }
   if (b.dataset.act === 'frame') {
     const s = selected(); pushUndo(); const on = !s.every(i => i.frame);
@@ -746,8 +1033,9 @@ async function importSheetFiles(files) {
     const img = imgs.find(f => f.name === want) || imgs[0];
     if (!img) return alert('시트 PNG도 함께 선택하거나 끌어다 놓으세요.');
     const list = Array.isArray(p.frames) ? p.frames : Object.entries(p.frames || {}).map(([name, f]) => ({ name, ...f }));
-    const rects = list.map(f => { const r = f.frame || f; return { name: f.name || f.filename, x: +r.x, y: +r.y, w: +r.w, h: +r.h }; })
-      .filter(r => r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0);
+    const rects = list.map(f => { const r = f.frame || f; return { name: f.name || f.filename, x: +r.x, y: +r.y, w: +r.w, h: +r.h, dur: +f.duration || 0 }; });
+    for (const t of p.meta?.frameTags || []) for (let i = +t.from; i <= +t.to; i++) if (rects[i]) rects[i].tag = String(t.name || '');
+    rects.splice(0, rects.length, ...rects.filter(r => r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0));
     if (!rects.length) return alert('JSON에서 프레임 정보를 찾지 못했어요.');
     return sliceSheet(img, rects, false);
   }
@@ -765,7 +1053,7 @@ async function sliceSheet(file, rects, skipEmpty) {
   for (const [i, r] of rects.entries()) {
     const [c, x] = newCanvas(r.w, r.h); x.drawImage(bm, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
     if (skipEmpty) { const d = x.getImageData(0, 0, r.w, r.h).data; let any = false; for (let k = 3; k < d.length && !any; k += 4) any = d[k] > 0; if (!any) continue; }
-    recs.push({ name: r.name || `${base}_${String(i + 1).padStart(2, '0')}.png`, blob: await new Promise(res => c.toBlob(res, 'image/png')) });
+    recs.push({ name: r.name || `${base}_${String(i + 1).padStart(2, '0')}.png`, dur: r.dur, tag: r.tag, blob: await new Promise(res => c.toBlob(res, 'image/png')) });
   }
   bm.close();
   if (!recs.length) return alert('잘라낸 프레임이 없어요. 칸 크기를 확인하세요.');
@@ -780,12 +1068,14 @@ async function exportSheet() {
   const [c, x] = newCanvas(cols * cw, rows * ch), cells = [];
   F.forEach((f, i) => {
     const cx = (i % cols) * cw, cy = ((i / cols) | 0) * ch, ox = cx + ((cw - f.w) >> 1), oy = cy + ch - f.h; // 칸 안에서 가운데·아래 맞춤
-    x.save(); x.beginPath(); x.rect(ox, oy, f.w, f.h); x.clip(); x.drawImage(f.img, ox + f.dx, oy + f.dy); x.restore();
-    cells.push({ name: f.name, x: cx, y: cy, w: cw, h: ch, duration: Math.round(1000 / fps) });
+    drawVisible(x, f, ox, oy);
+    cells.push({ name: f.name, x: cx, y: cy, w: cw, h: ch, duration: Math.round(frameMs(f)) });
   });
-  const base = 'spritesheet';
+  const base = $('#tagSel').value || 'spritesheet';
   download(await new Promise(r => c.toBlob(r, 'image/png')), base + '.png');
-  const meta = { image: base + '.png', size: { w: c.width, h: c.height }, frame: { w: cw, h: ch }, cols, rows, fps, frames: cells };
+  const frameTags = []; // 이어진 같은 태그 = 구간 (Aseprite frameTags 형식)
+  F.forEach((f, i) => { const t = frameTags[frameTags.length - 1]; if (!f.tag) return; if (t?.name === f.tag && t.to === i - 1) t.to = i; else frameTags.push({ name: f.tag, from: i, to: i, direction: $('#pingpong').checked ? 'pingpong' : 'forward' }); });
+  const meta = { image: base + '.png', size: { w: c.width, h: c.height }, frame: { w: cw, h: ch }, cols, rows, fps, frames: cells, meta: { frameTags } };
   setTimeout(() => download(new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' }), base + '.json'), 300);
 }
 // 이미지 픽셀 교체 (되돌리기는 snap의 blob/img/url/key로 복구)
@@ -813,7 +1103,7 @@ function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveState,
 async function saveState() {
   try {
     for (const it of items) if (!storedKeys.has(it.key)) { const k = it.key; await tx('blobs', 'readwrite', s => s.put(it.blob, k)); storedKeys.add(k); }
-    await tx('state', 'readwrite', s => s.put({ items: items.map(it => ({ id: it.id, key: it.key, name: it.name, dx: it.dx, dy: it.dy, frame: it.frame })) }, 'session'));
+    await tx('state', 'readwrite', s => s.put({ items: items.map(it => ({ id: it.id, key: it.key, name: it.name, dx: it.dx, dy: it.dy, frame: it.frame, dur: it.dur, tag: it.tag })) }, 'session'));
   } catch (e) { console.warn('자동 저장 실패', e); }
 }
 (async function restoreSession() {
@@ -837,7 +1127,7 @@ const toDataURL = b => new Promise((r, j) => { const f = new FileReader(); f.onl
 $('#projSave').onclick = async () => {
   if (!items.length) return alert('저장할 이미지가 없습니다.');
   const p = { app: 'ImageView', version: 1,
-    items: await Promise.all(items.map(async it => ({ name: it.name, dx: it.dx, dy: it.dy, frame: it.frame, data: await toDataURL(it.blob) }))) };
+    items: await Promise.all(items.map(async it => ({ name: it.name, dx: it.dx, dy: it.dy, frame: it.frame, dur: it.dur, tag: it.tag, data: await toDataURL(it.blob) }))) };
   const base = items[0].name.includes('/') ? items[0].name.split('/')[0] : 'project';
   download(new Blob([JSON.stringify(p)], { type: 'application/json' }), base + '.imageview.json');
 };
@@ -849,12 +1139,12 @@ async function openProject(file) {
     const p = JSON.parse(await file.text());
     if (p.app !== 'ImageView' || !Array.isArray(p.items)) throw new Error('not a project');
     recs = await Promise.all(p.items.map(async r => ({
-      name: String(r.name), dx: r.dx | 0, dy: r.dy | 0, frame: !!r.frame, blob: await (await fetch(r.data)).blob() })));
+      name: String(r.name), dx: r.dx | 0, dy: r.dy | 0, frame: !!r.frame, dur: r.dur | 0, tag: String(r.tag || ''), blob: await (await fetch(r.data)).blob() })));
   } catch (err) { console.error(err); return alert('ImageView 프로젝트 파일이 아닙니다.'); }
   if (timer) play();
   pushUndo(); clearItems(); addItems(recs, false); // 현재 목록을 바꿈 (Ctrl+Z로 이전 목록 복구)
 }
-updUndoBtns();
+updUndoBtns(); showAdj();
 $('#save').onclick = saveSelected;
 $('#saveAll').onclick = () => {
   const m = items.filter(it => it.img && (it.dx || it.dy));
@@ -875,7 +1165,8 @@ function fillBg(x, y, w, h, color = $('#bg').value) {
 function drawImg(it, ox = 0, alpha = 1, op = 'source-over') {
   ctx.save(); ctx.beginPath(); ctx.rect(ox, 0, it.w, it.h); ctx.clip();
   ctx.globalAlpha = alpha; ctx.globalCompositeOperation = op;
-  ctx.drawImage(it.img, ox + it.dx, it.dy); ctx.restore();
+  const f = adjFilter(); if (f && selected().includes(it)) ctx.filter = f;
+  ctx.drawImage(paint?.it === it ? paint.c : it.img, ox + it.dx, it.dy); ctx.restore();
 }
 function draw() {
   const d = devicePixelRatio;
@@ -904,6 +1195,11 @@ function draw() {
     drawImg(A);
   } else { fillBg(0, 0, A.w, A.h); drawImg(A); }
   drawGrid(A.w, A.h);
+  if (cropR) { // 자를 영역 밖은 어둡게
+    const r = normRect(cropR); ctx.save(); ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath();
+    ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.rect(r.x, r.y, r.w, r.h); ctx.fill('evenodd');
+    ctx.strokeStyle = '#fc3'; ctx.lineWidth = 1 / zoom; ctx.strokeRect(r.x, r.y, r.w, r.h); ctx.restore();
+  }
 }
 function drawGrid(w, h) {
   if (zoom < 8 || !$('#grid').checked) return;
@@ -920,19 +1216,25 @@ function showStatus() {
   const A = items[cur];
   $('#st').innerHTML = !A?.img ? '이미지 없음' :
     `<b></b> · ${A.w}×${A.h} · ${alphaText(A)} · ${Math.round(zoom * 100)}% · 이동 (${A.dx}, ${A.dy})` +
-    (mode === 'compare' && items[bIdx] ? ' · B: <i></i>' : '');
+    (mode === 'compare' && items[bIdx] ? ' · B: <i></i>' : '') +
+    (cropR && !cropR.dragging ? ` · <span class="moved">자르기 ${normRect(cropR).w}×${normRect(cropR).h} — Enter: 적용 · Esc: 취소</span>` : '');
   if (A?.img) { $('#st b').textContent = A.name; if ($('#st i')) $('#st i').textContent = items[bIdx].name; }
   showPixel();
 }
 const pick = document.createElement('canvas'), pctx = pick.getContext('2d', { willReadFrequently: true }); let pickFor = null;
+// 보이는 좌표 (x,y)의 색 (이동값 반영, 원래 크기 밖은 투명)
+function pixelAt(A, x, y) {
+  if (x < 0 || y < 0 || x >= A.w || y >= A.h) return [0, 0, 0, 0];
+  if (pickFor !== A) { pick.width = A.w; pick.height = A.h; pctx.drawImage(A.img, 0, 0); pickFor = A; }
+  const sx = x - A.dx, sy = y - A.dy;
+  return sx >= 0 && sy >= 0 && sx < A.w && sy < A.h ? pctx.getImageData(sx, sy, 1, 1).data : [0, 0, 0, 0];
+}
 function showPixel() {
   const A = items[cur];
   if (!mouse || !A?.img) return $('#pix').textContent = '';
   const x = Math.floor((mouse[0] - panX) / zoom), y = Math.floor((mouse[1] - panY) / zoom);
   if (x < 0 || y < 0 || x >= A.w || y >= A.h) return $('#pix').textContent = `(${x}, ${y})`;
-  if (pickFor !== A) { pick.width = A.w; pick.height = A.h; pctx.drawImage(A.img, 0, 0); pickFor = A; }
-  const sx = x - A.dx, sy = y - A.dy;
-  const p = sx >= 0 && sy >= 0 && sx < A.w && sy < A.h ? pctx.getImageData(sx, sy, 1, 1).data : [0, 0, 0, 0];
+  const p = pixelAt(A, x, y);
   $('#pix').textContent = `(${x}, ${y}) RGBA ${p[0]},${p[1]},${p[2]},${p[3]}`;
 }
 </script>
